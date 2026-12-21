@@ -437,7 +437,8 @@ jobs:
 
   guest-kept:
     needs: plan
-    if: needs.plan.outputs.guest == 'true'
+    # This guest test path relies on the upstream project's private Xcode runner.
+    if: github.repository != 'Staeas/iDroid' && needs.plan.outputs.guest == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     outputs:
