@@ -27,6 +27,8 @@ jobs:
       - uses: actions/checkout@v7
         with:
           fetch-depth: 0
+      - name: Fetch the upstream version tag
+        run: git fetch --no-tags https://github.com/tiann/iDroid.git refs/tags/v0.11.0:refs/tags/v0.11.0
       - uses: actions/setup-java@v5
         with:
           distribution: temurin
@@ -45,7 +47,7 @@ jobs:
         run: |
           mkdir -p build
           curl --fail --location --retry 3 \
-            https://github.com/tiann/iDroid/releases/download/beta/iDroid-beta.apk \
+            https://github.com/Staeas/iDroid/releases/download/mate-panel-runtime-baab736c/upstream-beta.apk \
             -o build/upstream-runtime.apk
       - name: Build Mate Panel
         env:

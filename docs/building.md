@@ -83,8 +83,9 @@ The **Mate Panel APK** workflow builds and tests the Android app on a Linux
 runner. It packages the open-source native libraries and guest components from
 the exact upstream beta recorded in `scripts/mate-panel-apk.py`, without any
 Apple firmware. The assembler checks the APK's SHA-256 and verifies that the
-native sources still match that build. Keep a copy of the pinned upstream APK
-for local builds because the upstream beta download changes as new builds land.
+native sources still match that build. Use the fork's
+[archived upstream APK](https://github.com/Staeas/iDroid/releases/tag/mate-panel-runtime-baab736c)
+for local builds.
 
 With the pinned APK available locally, build with the Android SDK, a JDK, and
 Python 3.
