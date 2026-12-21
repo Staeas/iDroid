@@ -232,6 +232,8 @@ final class Gpu {
                 prepDone = true;
             }
             boolean timedOut = false;
+            boolean directPanvkDisplay = device == Device.PHONE && Build.VERSION.SDK_INT == 31
+                    && Device.isMate40ProPlus();
             for (Attempt a : order) {
                 // The frames go to this app's window through the relay the package carries for a
                 // host of another user (the development boot's), unless the host connects directly.
@@ -239,6 +241,8 @@ final class Gpu {
                 // host's options (-v, --trace: a line for each command buffer), after
                 // the driver's, so that they can change them. Production boots omit -v.
                 List<String> cmd = a.command(libs, host, policy.turnip);
+                if (directPanvkDisplay && a.driver == Driver.PANVK && a.probe == Probe.EXPERIMENTAL)
+                    Collections.addAll(cmd, "--env", "IDROID_DISPLAY_DIRECT=1");
                 cmd.addAll(hostFlags(home));
                 PhoneDisplay drawn = a.probe.cpuRendering() ? lighter : display;
                 // The pictures are the guest's panel (--mode): the app lays the panel out by
@@ -556,13 +560,21 @@ final class Gpu {
                                         List<String> saved, String currentStamp) {
         List<Driver> available = new ArrayList<>();
         available.add(Driver.SYSTEM);
-        if (hasDriver(c, Driver.TURNIP)) available.add(Driver.TURNIP);
         DriverMode pref = policy.driver;
-        if (includePanvk(hasDriver(c, Driver.PANVK), hasMaliKbase(), pref))
+        boolean maliKbase = hasMaliKbase();
+        if (includeTurnip(hasDriver(c, Driver.TURNIP), maliKbase,
+                new File("/dev/kgsl-3d0").exists(), pref))
+            available.add(Driver.TURNIP);
+        if (includePanvk(hasDriver(c, Driver.PANVK), maliKbase, pref))
             available.add(Driver.PANVK);
         boolean preferTurnip = available.contains(Driver.TURNIP)
                 && preferTurnip(home, saved, currentStamp, policy.device, prefersTurnipSoc());
         return orderDrivers(available, pref, preferTurnip, saved, currentStamp);
+    }
+
+    /** The bundled Turnip uses KGSL. Skip it on a detected Mali-only device unless requested. */
+    static boolean includeTurnip(boolean packaged, boolean maliKbase, boolean kgsl, DriverMode mode) {
+        return packaged && (!maliKbase || kgsl || mode == DriverMode.TURNIP);
     }
 
     /**

@@ -201,7 +201,7 @@ final class Kernel {
         String macPanelSpec = null;
         if (device == Device.PHONE) {
             android.content.SharedPreferences prefs = c.getSharedPreferences(PhoneDisplay.PREFS, Context.MODE_PRIVATE);
-            int quality = prefs.getInt(PhoneDisplay.SCALE, 3);
+            int quality = Device.phoneQuality(prefs);
             int points = prefs.getInt(PhoneDisplay.WIDTH, 390);
             try {
                 display = Device.phoneDisplay(c, points, quality).effective(extra);

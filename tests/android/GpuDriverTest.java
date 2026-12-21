@@ -257,6 +257,21 @@ public class GpuDriverTest {
         if (Gpu.includePanvk(true, false, Gpu.DriverMode.AUTO)) throw new AssertionError("non-Mali auto");
         if (!Gpu.includePanvk(true, false, Gpu.DriverMode.PANVK)) throw new AssertionError("chosen PanVK");
         if (Gpu.includePanvk(false, true, Gpu.DriverMode.AUTO)) throw new AssertionError("unpackaged PanVK");
+
+        for (Gpu.DriverMode mode : Gpu.DriverMode.values()) {
+            if (Gpu.includeTurnip(true, true, false, mode) != (mode == Gpu.DriverMode.TURNIP))
+                throw new AssertionError("Turnip on Mali-only hardware with " + mode);
+        }
+        if (!Gpu.includeTurnip(true, false, false, Gpu.DriverMode.AUTO))
+            throw new AssertionError("Turnip when kernel GPU nodes are unknown");
+        if (!Gpu.includeTurnip(true, true, true, Gpu.DriverMode.AUTO))
+            throw new AssertionError("Turnip when KGSL is present alongside kbase");
+        if (Gpu.includeTurnip(false, false, true, Gpu.DriverMode.TURNIP))
+            throw new AssertionError("unpackaged Turnip");
+        if (!Device.isMate40ProPlus("NOP-AN00", "kirin9000")
+                || Device.isMate40ProPlus("NOH-AN00", "kirin9000")
+                || Device.isMate40ProPlus("NOP-AN00", "unknown"))
+            throw new AssertionError("Mate 40 Pro+ profile must match both model and SoC");
     }
 
     private static void checkDriverModeStamp(File home, File driver, File log) throws Exception {

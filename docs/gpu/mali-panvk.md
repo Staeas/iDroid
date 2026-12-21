@@ -71,6 +71,33 @@ the user chooses PanVK over a working vendor driver.
    shared memory's coherence tracking. Without it every import of guest memory is refused and
    copied instead.
 
+## Huawei Mate 40 Pro+
+
+On the NOP-AN00 with Kirin 9000 and a Mali-G78 MC24, Huawei's r34p0 driver reports
+Vulkan 1.1.191. The adapter still falls short of the runtime's requirements for
+`shaderInt64` and `shaderDemoteToHelperInvocation`. Bundled PanVK runs the iOS
+compositor on the stock kbase driver at the small floor and a 60 Hz guest cap.
+
+For this model the default iPhone rendering quality is 2×. At the stock interface
+size it draws 780 × 1688 pixels, about 44% of the 1170 × 2532 pixels at 3×.
+The 2× setting trades sharpness and the iOS status-bar clock for smoother motion.
+An explicit Rendering quality selection takes precedence.
+
+For iPhone boots using PanVK on this model's Android 12 build, the app uses
+the direct display link to avoid the extra relay process. The host verifies
+the app is its parent before sending frames. Set `IDROID_DISPLAY_DIRECT=0` via
+`--env` in `files/gpu-host.args` to use the relay.
+
+In `gpu/perf/app-drag.sh home` runs on the upstream beta at a 60 Hz guest cap,
+3× with the relay delivered 16.5–19.5 fps over two runs. Three 2× runs with the
+relay delivered 20.7–39.1 fps, and three 2× runs with the direct link delivered
+23.7–48.8 fps. Each run returns the frame count received by the app over the
+sample window. Android's actual presentation rate varies with the workload.
+
+The host detects four performance cores on this Kirin and places its frame threads
+on CPUs 4–7 through the existing CPU placement policy. This device's Android
+power HAL does not provide ADPF hint sessions.
+
 ## Building
 
 `JimVulkan/mali-panvk` is pinned as `panvk` in `gpu/sources.lock` and built like Turnip by

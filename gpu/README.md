@@ -92,15 +92,17 @@ an app may run a file, and without their debug information: 11 MB more in the pa
 and the Metal bundle among the assets. Opening the app starts the host as a process of
 the app, puts the bundle into the root, and boots iOS with the options
 `scripts/boot-gpu.sh` gives it (`app/src/.../Gpu.java`). No adb, no other user, nothing
-outside the app's sandbox. By default the relay forwards the packets and fences in both
-directions. To try a single hop on a normal app boot, put two lines in gpu-host.args:
+outside the app's sandbox. The relay normally forwards the packets and fences in both
+directions. The [Mate 40 Pro+](../docs/gpu/mali-panvk.md#huawei-mate-40-pro) uses a direct
+link by default for PanVK phone boots on Android 12. To try a single hop on another normal
+app boot, put two lines in gpu-host.args:
 `--env` and `IDROID_DISPLAY_DIRECT=1`. Look for `the display: direct app link` in the
 host log. The host connects only to the app process that launched it, not another
 listener with the same UID. While that parent is alive, setup failures retry the direct
 connection rather than switching transports. A surviving guest uses the usual relay
 after an app restart, as do development boots. The display protocol and Vulkan driver
 selection are unchanged.
-Remove both lines and restart the GPU host to return to the relay. No app data reset is needed.
+Set `IDROID_DISPLAY_DIRECT=0` and restart the GPU host to use the relay.
 
 Each app launch of a GPU host uses a fresh abstract socket. The host's readiness line
 and ikernel's `--gpu` argument carry the same name. A setup check also gets its own

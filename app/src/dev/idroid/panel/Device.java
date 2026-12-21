@@ -167,6 +167,20 @@ enum Device {
         return new File(home, "root/sbin/launchd").exists();
     }
 
+    /** Read the same saved choice and device default in Settings and at boot. */
+    static int phoneQuality(android.content.SharedPreferences prefs) {
+        // At 60 Hz through PanVK, this phone draws noticeably steadier at 2x.
+        return prefs.getInt(PhoneDisplay.SCALE, isMate40ProPlus() ? 2 : 3);
+    }
+
+    static boolean isMate40ProPlus() {
+        return isMate40ProPlus(android.os.Build.MODEL, android.os.Build.HARDWARE);
+    }
+
+    static boolean isMate40ProPlus(String model, String hardware) {
+        return "NOP-AN00".equalsIgnoreCase(model) && "kirin9000".equalsIgnoreCase(hardware);
+    }
+
     /** Resolve the same physical panel for the settings preview and both guest renderers. */
     static PhoneDisplay phoneDisplay(Context c, int points, int quality) {
         android.hardware.display.DisplayManager dm = c.getSystemService(android.hardware.display.DisplayManager.class);
