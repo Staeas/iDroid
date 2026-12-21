@@ -30,7 +30,7 @@ final class MacApps {
 
     static void downloads(Activity a) {
         if (IosFiles.macDownloads(a) != null) {
-            Uri uri = DocumentsContract.buildDocumentUri(IosFiles.AUTHORITY, IosFiles.MAC_DOWNLOADS + ":");
+            Uri uri = DocumentsContract.buildDocumentUri(IosFiles.authority(a), IosFiles.MAC_DOWNLOADS + ":");
             try {
                 a.startActivity(new Intent(Intent.ACTION_VIEW)
                         .setDataAndType(uri, DocumentsContract.Document.MIME_TYPE_DIR)
@@ -103,7 +103,7 @@ final class MacApps {
                 busy.set(false);
             }
             if (result == R.string.mac_dmg_done) {
-                Uri children = DocumentsContract.buildChildDocumentsUri(IosFiles.AUTHORITY,
+                Uri children = DocumentsContract.buildChildDocumentsUri(IosFiles.authority(a),
                         IosFiles.MAC_DOWNLOADS + ":");
                 a.getContentResolver().notifyChange(children, null, false);
             }

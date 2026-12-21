@@ -14,6 +14,10 @@ public final class IdroidApp extends Application {
     private volatile String localizedTag = "";
     private volatile Context localized;
 
+    static boolean usesUpstreamIdentity(Context c) {
+        return "dev.idroid.panel".equals(c.getPackageName());
+    }
+
     @Override
     public void onCreate() {
         super.onCreate();

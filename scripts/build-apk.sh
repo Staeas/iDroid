@@ -30,6 +30,18 @@ D8="$(tool d8)"
 ZIPALIGN="$(tool zipalign)"
 APKSIGNER="$(tool apksigner)"
 O=build/apk
+NAME=idroid.apk
+KEYSTORE=build/debug.keystore
+RES=app/res
+MANIFEST=app/AndroidManifest.xml
+MATE_RUNTIME="${MATE_PANEL_RUNTIME_APK:-}"
+if [ -n "$MATE_RUNTIME" ]; then
+  O=build/mate-panel-apk
+  NAME=Mate-Panel.apk
+  KEYSTORE=build/mate-panel.keystore
+  RES="$O/res"
+  MANIFEST="$O/AndroidManifest.xml"
+fi
 # The version, from git: the name is the last tag's ("v0.3" makes 0.3), with what came after
 # it as git describe says it ("0.3-2-gabc1234", "-dirty" with uncommitted changes); the code
 # is the number of commits, which only grows. Without git (a source archive) VERSION_NAME and
@@ -45,8 +57,12 @@ fi
 # The zip of the APK's entries; without it nothing can be added to base.apk.
 command -v zip >/dev/null || { echo "build-apk.sh: no zip: it packs the APK (install zip, or zip.exe on Windows)"; exit 1; }
 rm -rf "$O" && mkdir -p "$O/classes" "$O/hidden-classes" "$O/dex" "$O/gen"
-"$AAPT2" compile --dir app/res -o "$O/res.zip"
-"$AAPT2" link --debug-mode -o "$O/base.apk" -I "$JAR" --manifest app/AndroidManifest.xml --java "$O/gen" \
+if [ -n "$MATE_RUNTIME" ]; then
+  python3 scripts/mate-panel-apk.py prepare "$MATE_RUNTIME" "$O"
+fi
+"$AAPT2" compile --dir "$RES" -o "$O/res.zip"
+"$AAPT2" link --debug-mode -o "$O/base.apk" -I "$JAR" --manifest "$MANIFEST" --java "$O/gen" \
+  --custom-package dev.idroid.panel \
   --version-code "$VERSION_CODE" --version-name "$VERSION_NAME" "$O/res.zip"
 if [ -d app/hidden-api ]; then
   javac --release 8 -Xlint:-options -cp "$JAR" -d "$O/hidden-classes" $(find app/hidden-api -name '*.java')
@@ -79,6 +95,24 @@ if [ -n "$DEXDUMP" ] && "$DEXDUMP" "$O/dex/classes.dex" | grep -qE "Class descri
   exit 1
 fi
 (cd "$O/dex" && zip -q -j ../base.apk classes.dex)
+
+finish_apk() {
+  "$ZIPALIGN" -f 4 "$O/base.apk" "$O/aligned.apk"
+  # Keep the signing key between builds so Android accepts an in-place update.
+  [ -f "$KEYSTORE" ] || keytool -genkeypair -keystore "$KEYSTORE" -storepass android -keypass android \
+    -alias debug -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=$NAME debug" >/dev/null 2>&1
+  "$APKSIGNER" sign --ks "$KEYSTORE" --ks-pass pass:android --key-pass pass:android \
+    --out "$O/$NAME" "$O/aligned.apk"
+  ls -l "$O/$NAME"
+  echo "build-apk.sh: version $VERSION_NAME ($VERSION_CODE)"
+}
+
+if [ -n "$MATE_RUNTIME" ]; then
+  python3 scripts/mate-panel-apk.py add-runtime "$MATE_RUNTIME" "$O"
+  finish_apk
+  exit
+fi
+
 mkdir -p "$O/lib/arm64-v8a"
 cp build/android/ikernel "$O/lib/arm64-v8a/libikernel.so"
 # The display link's two native pieces: the app's library and the relay a host of another user
@@ -253,11 +287,4 @@ fi
 # The app's own license, for the settings' license page.
 mkdir -p "$O/assets" && cp LICENSE "$O/assets/LICENSE"
 (cd "$O" && zip -q base.apk assets/LICENSE)
-"$ZIPALIGN" -f 4 "$O/base.apk" "$O/aligned.apk"
-# One signing key for every build, so a new build installs over the last one.
-KS=build/debug.keystore
-[ -f "$KS" ] || keytool -genkeypair -keystore "$KS" -storepass android -keypass android -alias debug -keyalg RSA \
-  -keysize 2048 -validity 10000 -dname "CN=iDroid debug" >/dev/null 2>&1
-"$APKSIGNER" sign --ks "$KS" --ks-pass pass:android --key-pass pass:android --out "$O/idroid.apk" "$O/aligned.apk"
-ls -l "$O/idroid.apk"
-echo "build-apk.sh: version $VERSION_NAME ($VERSION_CODE)"
+finish_apk

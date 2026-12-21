@@ -56,6 +56,7 @@ env:
 
 jobs:
   ios-kept:
+    if: github.repository != 'Staeas/iDroid'
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     outputs:

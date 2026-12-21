@@ -4,6 +4,7 @@ package dev.idroid.panel;
 
 import android.content.ContentProvider;
 import android.content.ContentValues;
+import android.content.Context;
 import android.database.Cursor;
 import android.net.Uri;
 import android.os.Binder;
@@ -16,12 +17,15 @@ import android.os.IBinder;
  * random handshake token are accepted.
  */
 public final class PrivilegeBinderProvider extends ContentProvider {
-    static final String AUTHORITY = "dev.idroid.panel.privilege";
     static final String METHOD_REGISTER = "register_root_binder";
     static final String KEY_SERVER_BINDER = "server_binder";
     static final String KEY_CLIENT_LIFE = "client_life";
 
     private static final Binder CLIENT_LIFE_TOKEN = new Binder();
+
+    static String authority(Context c) {
+        return c.getPackageName() + ".privilege";
+    }
 
     @Override
     public boolean onCreate() {

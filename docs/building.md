@@ -77,6 +77,30 @@ scripts/build-apk.sh
 > builds use your local keystore; if you distribute a modified build, change the app name,
 > package name, and icon as required by [TRADEMARKS.md](../TRADEMARKS.md).
 
+### Mate Panel APK for the Mate 40 fork
+
+The **Mate Panel APK** workflow builds and tests the Android app on a Linux
+runner. It packages the open-source native libraries and guest components from
+the exact upstream beta recorded in `scripts/mate-panel-apk.py`, without any
+Apple firmware. The assembler checks the APK's SHA-256 and verifies that the
+native sources still match that build. Keep a copy of the pinned upstream APK
+for local builds because the upstream beta download changes as new builds land.
+
+With the pinned APK available locally, build with the Android SDK, a JDK, and
+Python 3.
+
+```sh
+MATE_PANEL_RUNTIME_APK=/path/to/upstream-beta.apk scripts/build-apk.sh
+```
+
+The result is `build/mate-panel-apk/Mate-Panel.apk`. Mate Panel has its own
+Android package and a separate iOS setup. Shut down the guest before switching
+between Mate Panel and iDroid so their displays and memory do not compete.
+
+Local builds retain `build/mate-panel.keystore` for updates. CI can reuse that
+key from the base64-encoded `MATE_PANEL_KEYSTORE` Actions secret. Without the
+secret, each CI run signs its APK with a temporary test key.
+
 ## Deploying from a computer (`scripts/demo.sh`)
 
 ```sh

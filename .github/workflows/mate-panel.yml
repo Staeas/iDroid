@@ -1,0 +1,85 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+name: Mate Panel APK
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/mate-panel.yml'
+      - 'app/**'
+      - 'scripts/build-apk.sh'
+      - 'scripts/mate-panel-apk.py'
+      - 'tests/android/**'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: mate-panel-apk-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  apk:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Android SDK
+        run: |
+          SDKMANAGER="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          "$SDKMANAGER" "platforms;android-37.0" "build-tools;37.0.0"
+      - uses: actions/cache@v6
+        id: runtime
+        with:
+          path: build/upstream-runtime.apk
+          key: mate-panel-runtime-c501e64e21f2be1c045e633a153c2aea44e11e032cff4569b2e492b8cc9d262d
+      - name: Fetch the pinned native runtime
+        if: steps.runtime.outputs.cache-hit != 'true'
+        run: |
+          mkdir -p build
+          curl --fail --location --retry 3 \
+            https://github.com/tiann/iDroid/releases/download/beta/iDroid-beta.apk \
+            -o build/upstream-runtime.apk
+      - name: Build Mate Panel
+        env:
+          MATE_PANEL_RUNTIME_APK: build/upstream-runtime.apk
+          MATE_PANEL_KEYSTORE: ${{ secrets.MATE_PANEL_KEYSTORE }}
+        run: |
+          if [ -n "$MATE_PANEL_KEYSTORE" ]; then
+            printf '%s' "$MATE_PANEL_KEYSTORE" | base64 --decode > build/mate-panel.keystore
+          fi
+          scripts/build-apk.sh
+      - name: Verify package and run driver tests
+        run: |
+          APK=build/mate-panel-apk/Mate-Panel.apk
+          BT="$ANDROID_HOME/build-tools/$(ls "$ANDROID_HOME/build-tools" | sort -V | tail -1)"
+          "$BT/apksigner" verify "$APK"
+          "$BT/aapt2" dump badging "$APK" > build/mate-panel-apk/badging.txt
+          grep -F "package: name='dev.staeas.matepanel'" build/mate-panel-apk/badging.txt
+          grep -F "application-label:'Mate Panel'" build/mate-panel-apk/badging.txt
+          unzip -Z1 "$APK" > build/mate-panel-apk/contents.txt
+          for file in libikernel.so libgpuhost.so libidroid_vulkan.so libvulkan_panfrost.so libfwprep.so; do
+            grep -Fx "lib/arm64-v8a/$file" build/mate-panel-apk/contents.txt
+          done
+          grep -Fx "assets/gpu/reims-graphics.bundle/reims-graphics" build/mate-panel-apk/contents.txt
+          CP="build/mate-panel-apk/classes:$ANDROID_HOME/platforms/android-37.0/android.jar"
+          mkdir -p build/mate-panel-tests
+          javac --release 8 -Xlint:-options -cp "$CP" -d build/mate-panel-tests \
+            tests/android/GpuDriverTest.java tests/android/PhoneDisplayTest.java
+          java -cp "build/mate-panel-tests:$CP" dev.idroid.panel.GpuDriverTest
+          java -cp "build/mate-panel-tests:$CP" dev.idroid.panel.PhoneDisplayTest
+          (cd build/mate-panel-apk && sha256sum Mate-Panel.apk > Mate-Panel.apk.sha256)
+      - uses: actions/upload-artifact@v7
+        with:
+          name: Mate-Panel-APK
+          path: |
+            build/mate-panel-apk/Mate-Panel.apk
+            build/mate-panel-apk/Mate-Panel.apk.sha256
+          if-no-files-found: error

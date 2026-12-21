@@ -93,6 +93,9 @@ In `gpu/perf/app-drag.sh home` runs on the upstream beta at a 60 Hz guest cap,
 relay delivered 20.7–39.1 fps, and three 2× runs with the direct link delivered
 23.7–48.8 fps. Each run returns the frame count received by the app over the
 sample window. Android's actual presentation rate varies with the workload.
+Forcing 90 Hz had a higher peak and longer gaps in repeated runs. A 320-point
+interface at 2× also ran slower across the swipe test. Keep the default
+390-point layout and 60 Hz cap for steadier motion on this phone.
 
 The host detects four performance cores on this Kirin and places its frame threads
 on CPUs 4–7 through the existing CPU placement policy. This device's Android

@@ -382,13 +382,18 @@ final class MacDesktop {
     /** Builds the one-line scrcpy command for the selected host OS, mode, geometry, API level, and encoders. */
     static String buildCommand(Config cfg, int displayW, int displayH, int displayDpi, int sdkInt,
                                Set<VideoCodec> availableCodecs) {
+        return buildCommand(cfg, displayW, displayH, displayDpi, sdkInt, availableCodecs, PACKAGE_ID);
+    }
+
+    static String buildCommand(Config cfg, int displayW, int displayH, int displayDpi, int sdkInt,
+                               Set<VideoCodec> availableCodecs, String packageId) {
         if (cfg == null || cfg.mode == null || !cfg.mode.usesScrcpy()) return "";
         HostOs os = cfg.hostOs != null ? cfg.hostOs : HostOs.MACOS;
         int[] g = resolveGeometry(cfg, displayW, displayH, displayDpi);
         StringBuilder sb = new StringBuilder(os.executable());
         if (cfg.mode == Mode.VIRTUAL_UHID) {
             sb.append(" --new-display=").append(g[0]).append('x').append(g[1]).append('/').append(g[2]);
-            sb.append(" --start-app=").append(PACKAGE_ID);
+            sb.append(" --start-app=").append(packageId);
             sb.append(" --no-vd-system-decorations");
             sb.append(" --fullscreen");
             sb.append(" --keyboard=uhid --mouse=uhid");
@@ -398,7 +403,7 @@ final class MacDesktop {
             if (cfg.turnScreenOff) sb.append(" --turn-screen-off");
         } else if (cfg.mode == Mode.VIRTUAL_SDK) {
             sb.append(" --new-display=").append(g[0]).append('x').append(g[1]).append('/').append(g[2]);
-            sb.append(" --start-app=").append(PACKAGE_ID);
+            sb.append(" --start-app=").append(packageId);
             sb.append(" --no-vd-system-decorations");
             sb.append(" --fullscreen");
         } else if (cfg.mode == Mode.MIRROR_SDK) {

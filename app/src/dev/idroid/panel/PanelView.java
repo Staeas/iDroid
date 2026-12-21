@@ -285,6 +285,7 @@ final class PanelView extends SurfaceView implements SurfaceHolder.Callback, Pan
     private PanelLink link;
 
     private final BootAnimation animation = new BootAnimation();
+    private final android.graphics.drawable.Drawable bootIcon;
     private boolean bootShown;  // guarded by lock; once per iOS boot, even across panel loss
     private long downSince = SystemClock.uptimeMillis();  // guarded by lock; when iOS was last seen missing
     private long splashStart;          // guarded by lock; when the animation began, 0 while it is not shown
@@ -334,6 +335,8 @@ final class PanelView extends SurfaceView implements SurfaceHolder.Callback, Pan
 
     PanelView(Context context) {
         super(context);
+        bootIcon = IdroidApp.usesUpstreamIdentity(context) ? null
+                : context.getApplicationInfo().loadIcon(context.getPackageManager());
         Device device = Device.current(context);
         watch = device == Device.WATCH;
         mac = device == Device.MAC;
@@ -1399,7 +1402,14 @@ final class PanelView extends SurfaceView implements SurfaceHolder.Callback, Pan
         float scale = Math.min(screen.width(), screen.height());
         float unit = scale * SPLASH_WIDTH / BootAnimation.WIDTH;
         float cy = screen.centerY() - (BootAnimation.TOP + BootAnimation.BOTTOM) / 2 * unit;
-        animation.draw(c, screen.centerX(), cy, unit, t);
+        if (bootIcon == null) {
+            animation.draw(c, screen.centerX(), cy, unit, t);
+        } else {
+            int x = Math.round(screen.centerX()), y = Math.round(screen.centerY());
+            int radius = Math.round(scale * SPLASH_WIDTH / 2);
+            bootIcon.setBounds(x - radius, y - radius, x + radius, y + radius);
+            bootIcon.draw(c);
+        }
         float told = Math.max(0, Math.min(1, (t - BootAnimation.INTRO + 0.6f) / 0.6f));
         if (told > 0) {
             float y = cy + BootAnimation.BOTTOM * unit + scale * 0.14f;

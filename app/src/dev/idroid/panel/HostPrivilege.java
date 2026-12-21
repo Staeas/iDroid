@@ -415,7 +415,7 @@ final class HostPrivilege {
                 String cmd = "CLASSPATH='" + apkPath.replace("'", "'\\''") + "' "
                         + "/system/bin/app_process /system/bin --nice-name=idroid-priv "
                         + PrivilegeRootServer.class.getName() + " "
-                        + PrivilegeBinderProvider.AUTHORITY + " " + userId + " " + token;
+                        + PrivilegeBinderProvider.authority(ctx) + " " + userId + " " + token;
                 java.lang.Process p = new ProcessBuilder("su", "-c", cmd)
                         .redirectErrorStream(true)
                         .start();
