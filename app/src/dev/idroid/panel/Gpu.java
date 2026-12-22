@@ -61,6 +61,8 @@ final class Gpu {
     static final String TURNIP = "libvulkan_freedreno.so";
     static final String PANVK = "libvulkan_panfrost.so";
     private static final String SHIM = "libidroid_vulkan.so";
+    private static final String MATE40_PANVK_BUILD =
+            "HUAWEI/NOP-AN00/HWNOP:12/HUAWEINOP-AN00/103.0.0.163C00:user/release-keys";
     /** Beside the root: the driver the last host that took a device had ("system", "turnip", "panvk"). */
     static final String DRIVER = "gpu-driver";
 
@@ -454,9 +456,20 @@ final class Gpu {
                 : Collections.emptyList();
         List<Attempt> order = attempts(policy.device, drivers(c, home, policy, saved, currentStamp),
                 shim, policy.appsOnly, cpuAllowed(c, home));
-        if (home != null)
-            promoteRemembered(order, saved, currentStamp);
+        prioritizeStartup(order, saved, currentStamp, policy.device, policy.driver, Build.FINGERPRINT);
         return order;
+    }
+
+    static void prioritizeStartup(List<Attempt> order, List<String> saved, String stamp,
+                                  Device device, DriverMode mode, String fingerprint) {
+        // On this tested Huawei build the system driver failed even with the adapter,
+        // and only PanVK's small floor initialized. An OTA gets the normal probe order.
+        if (device == Device.PHONE && mode == DriverMode.AUTO && MATE40_PANVK_BUILD.equals(fingerprint)
+                && (saved.size() < 2 || !stamp.equals(saved.get(1)))) {
+            promoteAttempt(order, Driver.PANVK.id, "small");
+            return;
+        }
+        promoteRemembered(order, saved, stamp);
     }
 
     /** Without the attempts that leave iOS drawn on the CPU (a host for the wallpapers alone), unless allowed. */
@@ -470,11 +483,14 @@ final class Gpu {
         if (order.isEmpty() || record.size() < 3 || !currentStamp.equals(record.get(1))) return;
         String savedDriver = record.get(0), savedMode = record.get(2);
         if (savedMode.isEmpty() || !order.get(0).driver.id.equals(savedDriver)) return;
-        for (int i = 1; i < order.size(); i++) {
+        promoteAttempt(order, savedDriver, savedMode);
+    }
+
+    private static void promoteAttempt(List<Attempt> order, String driver, String mode) {
+        for (int i = 0; i < order.size(); i++) {
             Attempt a = order.get(i);
-            if (a.driver.id.equals(savedDriver) && a.mode().equals(savedMode)) {
-                order.remove(i);
-                order.add(0, a);
+            if (a.driver.id.equals(driver) && a.mode().equals(mode)) {
+                if (i > 0) order.add(0, order.remove(i));
                 return;
             }
         }

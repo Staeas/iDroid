@@ -419,7 +419,8 @@ Things that make the numbers lie: a system just booted (busy for minutes); a war
 at night, and 60 Hz whenever the screen is not being touched through Android's input).
 
 For a root-free run with the app's own GPU host, open the first Home Screen page
-in portrait. Run `gpu/perf/app-drag.sh` to drag toward the next page or
+in portrait. Set `IDROID_APP_PACKAGE=dev.staeas.matepanel` to measure Mate Panel.
+Run `gpu/perf/app-drag.sh` to drag toward the next page or
 `gpu/perf/app-drag.sh widgets` to drag toward Today View. Return to the first
 page before each run. The script checks focus before each swipe and drags six
 times each way. It skips the first display interval, which can include idle time,
@@ -430,6 +431,8 @@ to 127 gaps). These are the frames Android presented on the panel layer.
 The compositor's render passes per posted command buffer, GPU time per
 completed buffer, and mean swap wait and copy times come from separate log
 intervals that can overlap the start and end of the run.
+Use identical input across runs. On some devices, Android's shell swipe has
+produced thousands of move events per second. Treat those runs as a stress test.
 
 Without root, `gpu-host`'s log counts the frames the window sent to the app's layer each second
 (`the display: N frames to the app`), and `adb shell input swipe` drags

@@ -32,7 +32,7 @@ def prepare(runtime, output):
     native_inputs = [
         "CMakeLists.txt", "app/jni", "guest", "gpu", "kernel", "tools/fwprep",
         "tools/display-relay.c", "scripts/build-*.sh", "scripts/gpu-sources.sh",
-        ":(exclude)gpu/README.md", ":(exclude)scripts/build-apk.sh",
+        ":(exclude)gpu/README.md", ":(exclude)gpu/perf", ":(exclude)scripts/build-apk.sh",
     ]
     if subprocess.run(["git", "diff", "--quiet", BASE_COMMIT, "--", *native_inputs]).returncode:
         raise SystemExit("Native inputs differ from the pinned runtime. Build matching native components first.")

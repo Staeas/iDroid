@@ -509,7 +509,29 @@ public class GpuDriverTest {
         }
     }
 
+    private static void checkMateStartup() {
+        String build = "HUAWEI/NOP-AN00/HWNOP:12/HUAWEINOP-AN00/103.0.0.163C00:user/release-keys";
+        List<Gpu.Driver> drivers = Arrays.asList(Gpu.Driver.SYSTEM, Gpu.Driver.PANVK);
+        List<String> old = Arrays.asList("panvk", "old", "small");
+        List<Gpu.Attempt> phone = Gpu.attempts(Device.PHONE, drivers, true, false);
+        int count = phone.size();
+        Gpu.prioritizeStartup(phone, old, "current", Device.PHONE, Gpu.DriverMode.AUTO, build);
+        checkAttempt(phone.get(0), Gpu.Driver.PANVK, true, false, Gpu.Probe.EXPERIMENTAL);
+        checkAttempt(phone.get(1), Gpu.Driver.SYSTEM, false, false, Gpu.Probe.YES);
+        if (phone.size() != count) throw new AssertionError("a startup preference must keep all fallbacks");
+
+        List<Gpu.Attempt> system = Gpu.attempts(Device.PHONE, drivers, true, false);
+        Gpu.prioritizeStartup(system, old, "current", Device.PHONE, Gpu.DriverMode.SYSTEM, build);
+        checkAttempt(system.get(0), Gpu.Driver.SYSTEM, false, false, Gpu.Probe.YES);
+        Gpu.prioritizeStartup(system, old, "current", Device.PHONE, Gpu.DriverMode.AUTO, build + "-ota");
+        checkAttempt(system.get(0), Gpu.Driver.SYSTEM, false, false, Gpu.Probe.YES);
+        Gpu.prioritizeStartup(system, Arrays.asList("system", "current", "small"), "current",
+                Device.PHONE, Gpu.DriverMode.AUTO, build);
+        checkAttempt(system.get(0), Gpu.Driver.SYSTEM, true, false, Gpu.Probe.YES);
+    }
+
     public static void main(String[] args) throws Exception {
+        checkMateStartup();
         checkDriverPolicy();
         checkProbeMessages();
         checkAttempts();

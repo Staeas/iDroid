@@ -77,6 +77,10 @@ On the NOP-AN00 with Kirin 9000 and a Mali-G78 MC24, Huawei's r34p0 driver repor
 Vulkan 1.1.191. The adapter still falls short of the runtime's requirements for
 `shaderInt64` and `shaderDemoteToHelperInvocation`. Bundled PanVK runs the iOS
 compositor on the stock kbase driver at the small floor and a 60 Hz guest cap.
+On Huawei build 103.0.0.163C00, Auto tries the verified small-floor PanVK
+configuration first when it has no current saved result. This saves four
+unsuccessful device probes on a fresh install or an APK update. Other system
+builds use the regular probe order. The usual fallbacks remain available.
 
 For this model the default iPhone rendering quality is 2×. At the stock interface
 size it draws 780 × 1688 pixels, about 44% of the 1170 × 2532 pixels at 3×.

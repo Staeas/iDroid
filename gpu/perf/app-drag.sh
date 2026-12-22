@@ -7,7 +7,12 @@ case ${1:-home} in
     home|widgets) ;;
     *) echo "usage: $0 [home|widgets]" >&2; exit 2 ;;
 esac
-adb shell -T sh -s "${1:-home}" <<'ANDROID' | awk '
+app=${IDROID_APP_PACKAGE:-dev.idroid.panel}
+case "$app" in
+    dev.idroid.panel|dev.staeas.matepanel) ;;
+    *) echo "unsupported IDROID_APP_PACKAGE: $app" >&2; exit 2 ;;
+esac
+adb shell -T sh -s "${1:-home}" "$app" <<'ANDROID' | awk '
 # SurfaceFlinger keeps a short rolling history. Only count new presentations.
 $1 == "battery" { printf "Battery temperature %.1f C\n", $2 / 10 }
 $1 == "before" { cutoff = $2 }
@@ -70,10 +75,14 @@ size=$(wm size | awk '/size: [0-9]+x[0-9]+$/ {s=$NF} END {print s}')
 w=${size%x*}
 h=${size#*x}
 [ "$w" -gt 0 ] && [ "$h" -gt "$w" ] || { echo "Expected portrait dimensions" >&2; exit 1; }
-log() { run-as dev.idroid.panel "$@" files/gpu-host.log; }
+app=$2
+log() { run-as "$app" "$@" files/gpu-host.log; }
 drag() {
-    dumpsys window | grep mCurrentFocus | grep -qE 'dev[.]idroid[.]panel/(dev[.]idroid[.]panel)?[.]MainActivity' ||
-        { echo "iDroid lost focus" >&2; exit 1; }
+    focus=$(dumpsys window | awk '/mCurrentFocus=Window/ && !found { sub(/}$/, "", $NF); print $NF; found=1 }')
+    case "$focus" in
+        "$app/dev.idroid.panel.MainActivity"|"$app/.MainActivity") ;;
+        *) echo "$app lost focus" >&2; exit 1 ;;
+    esac
     input swipe "$1" "$y" "$2" "$y" 850
 }
 left=$((w * 18 / 100))
