@@ -180,6 +180,13 @@ func configureCameraProfile(source []byte, lenses map[string]cameraLens, withMic
 		seen[name] = true
 		multi, _ := device["MultiStream"].(map[string]any)
 		presets, _ := multi["AVCaptureSessionPresets"].(map[string]any)
+		originalFormats, _ := multi["AVCaptureDeviceFormats"].(map[string]any)
+		photo, _ := presets["AVCaptureSessionPresetPhoto"].(map[string]any)
+		photoFormat, _ := photo["DeviceFormat"].(string)
+		iris, _ := originalFormats[photoFormat].(map[string]any)
+		if iris == nil {
+			iris, _ = originalFormats["12MP"].(map[string]any)
+		}
 		if len(presets) == 0 && name == ultraWideCamera {
 			// D27's ultra wide device has no presets of its own (an S24 Ultra's firmware): it
 			// takes the back camera's names, each set to this lens's own format below.
@@ -198,8 +205,15 @@ func configureCameraProfile(source []byte, lenses map[string]cameraLens, withMic
 		}
 		format := fmt.Sprintf("%dx%d", lens.Width, lens.Height)
 		video := format
-		formats := map[string]any{"Common": map[string]any{}, format: map[string]any{
-			"Width": lens.Width, "Height": lens.Height, "CaptureStreamFormat": format, "MaxFrameRateOverride": 30}}
+		still := map[string]any{"Width": lens.Width, "Height": lens.Height,
+			"CaptureStreamFormat": format, "MaxFrameRateOverride": 30}
+		if supported, ok := iris["IrisSupported"].(bool); ok {
+			still["IrisSupported"] = supported
+			// Camera2 delivers the preview directly to the movie encoder without the
+			// Apple ISP's larger stabilization input.
+			still["IrisVideoStabilizationSupported"] = false
+		}
+		formats := map[string]any{"Common": map[string]any{}, format: still}
 		if lens.Width >= 1280 && lens.Height >= 720 {
 			video = "720p30"
 			formats[video] = map[string]any{"Width": 1280, "Height": 720, "CaptureStreamFormat": format, "MaxFrameRateOverride": 30}

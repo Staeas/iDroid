@@ -108,6 +108,8 @@ finish_apk() {
 }
 
 if [ -n "$MATE_RUNTIME" ]; then
+  scripts/build.sh
+  scripts/build-fwprep.sh android
   python3 scripts/mate-panel-apk.py add-runtime "$MATE_RUNTIME" "$O"
   finish_apk
   exit

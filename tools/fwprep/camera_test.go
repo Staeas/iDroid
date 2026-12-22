@@ -22,7 +22,16 @@ func TestCameraInstallAndUpgrade(t *testing.T) {
 	}
 	var devices []any
 	for _, name := range []string{"Back Camera", "Front Camera"} {
-		devices = append(devices, map[string]any{"uniqueName": name, "MultiStream": map[string]any{"AVCaptureSessionPresets": map[string]any{"Common": map[string]any{}, "Photo": map[string]any{}, "Video": map[string]any{}}}})
+		devices = append(devices, map[string]any{"uniqueName": name, "MultiStream": map[string]any{
+			"AVCaptureSessionPresets": map[string]any{
+				"Common":                      map[string]any{},
+				"AVCaptureSessionPresetPhoto": map[string]any{"DeviceFormat": "Still"},
+				"Video":                       map[string]any{},
+			},
+			"AVCaptureDeviceFormats": map[string]any{
+				"Still": map[string]any{"IrisSupported": name == "Back Camera", "IrisVideoStabilizationSupported": true},
+			},
+		}})
 	}
 	devices = append(devices, map[string]any{"uniqueName": "Microphone"})
 	if err := writePlist(profilePath, map[string]any{
@@ -121,6 +130,18 @@ func TestCameraInstallAndUpgrade(t *testing.T) {
 	}
 	if len(got["AVCaptureDevices"].([]any)) != 2 {
 		t.Fatal("upgrade lost the front camera")
+	}
+	for _, entry := range got["AVCaptureDevices"].([]any) {
+		device := entry.(map[string]any)
+		rear := device["uniqueName"] == "Back Camera"
+		multi := device["MultiStream"].(map[string]any)
+		presets := multi["AVCaptureSessionPresets"].(map[string]any)
+		photo := presets["AVCaptureSessionPresetPhoto"].(map[string]any)
+		formats := multi["AVCaptureDeviceFormats"].(map[string]any)
+		format := formats[photo["DeviceFormat"].(string)].(map[string]any)
+		if format["IrisSupported"] != rear || format["IrisVideoStabilizationSupported"] != false {
+			t.Fatalf("%s: incorrect Live Photo capabilities in %v", device["uniqueName"], format)
+		}
 	}
 	withoutMic := read(profilePath)
 	if err := cameraCmd([]string{root, module, caps, "-microphone"}); err != nil {

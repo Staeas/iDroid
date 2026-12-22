@@ -27,12 +27,14 @@ def verified_runtime(path):
 
 def prepare(runtime, output):
     verified_runtime(runtime)
-    # The packaged libraries, guest components and their build inputs must
-    # still match the upstream source that produced the pinned APK.
+    # The libraries and guest components carried over from the pinned APK
+    # must still match its source. build-apk.sh rebuilds ikernel and fwprep.
     native_inputs = [
-        "CMakeLists.txt", "app/jni", "guest", "gpu", "kernel", "tools/fwprep",
-        "tools/display-relay.c", "scripts/build-*.sh", "scripts/gpu-sources.sh",
-        ":(exclude)gpu/README.md", ":(exclude)gpu/perf", ":(exclude)scripts/build-apk.sh",
+        "app/jni", "guest", "gpu", "tools/display-relay.c",
+        "scripts/build-*.sh", "scripts/gpu-sources.sh",
+        ":(exclude)gpu/README.md", ":(exclude)gpu/perf",
+        ":(exclude)scripts/build-apk.sh", ":(exclude)scripts/build.sh",
+        ":(exclude)scripts/build-fwprep.sh",
     ]
     if subprocess.run(["git", "diff", "--quiet", BASE_COMMIT, "--", *native_inputs]).returncode:
         raise SystemExit("Native inputs differ from the pinned runtime. Build matching native components first.")
@@ -66,10 +68,16 @@ def prepare(runtime, output):
 
 def add_runtime(runtime, output):
     verified_runtime(runtime)
+    replacements = {
+        "lib/arm64-v8a/libikernel.so": Path("build/android/ikernel"),
+        "lib/arm64-v8a/libfwprep.so": Path("build/android/fwprep"),
+    }
     with zipfile.ZipFile(runtime) as source, zipfile.ZipFile(output / "base.apk", "a") as target:
         for entry in source.infolist():
             if not entry.is_dir() and entry.filename.startswith(("assets/", "lib/arm64-v8a/")):
-                target.writestr(entry, source.read(entry))
+                replacement = replacements.get(entry.filename)
+                data = replacement.read_bytes() if replacement else source.read(entry)
+                target.writestr(entry, data)
 
 
 if __name__ == "__main__":
