@@ -58,7 +58,7 @@ jobs:
             printf '%s' "$MATE_PANEL_KEYSTORE" | base64 --decode > build/mate-panel.keystore
           fi
           scripts/build-apk.sh
-      - name: Verify package and run driver tests
+      - name: Verify package and run Android tests
         run: |
           APK=build/mate-panel-apk/Mate-Panel.apk
           BT="$ANDROID_HOME/build-tools/$(ls "$ANDROID_HOME/build-tools" | sort -V | tail -1)"
@@ -74,9 +74,12 @@ jobs:
           CP="build/mate-panel-apk/classes:$ANDROID_HOME/platforms/android-37.0/android.jar"
           mkdir -p build/mate-panel-tests
           javac --release 8 -Xlint:-options -cp "$CP" -d build/mate-panel-tests \
-            tests/android/GpuDriverTest.java tests/android/PhoneDisplayTest.java
+            tests/android/GpuDriverTest.java tests/android/PhoneDisplayTest.java \
+            tests/android/CameraSelectionTest.java tests/android/CameraYuvTest.java
           java -cp "build/mate-panel-tests:$CP" dev.idroid.panel.GpuDriverTest
           java -cp "build/mate-panel-tests:$CP" dev.idroid.panel.PhoneDisplayTest
+          java -cp "build/mate-panel-tests:$CP" dev.idroid.panel.CameraSelectionTest
+          java -cp "build/mate-panel-tests:$CP" dev.idroid.panel.CameraYuvTest
           (cd build/mate-panel-apk && sha256sum Mate-Panel.apk > Mate-Panel.apk.sha256)
       - uses: actions/upload-artifact@v7
         with:

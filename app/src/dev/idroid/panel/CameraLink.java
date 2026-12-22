@@ -313,6 +313,12 @@ final class CameraLink implements Closeable {
     }
 
     private static Size stillSize(Context context, CameraCharacteristics info, Size[] sizes) {
+        // Camera 0 on this Mate 40 Pro+ firmware exposes 3264x2448 YUV without
+        // advertising BURST_CAPTURE. Budget for one still stream alongside preview.
+        if (mateRearCamera(info)) {
+            Size still = selectSize(sizes, 3264, 2448);
+            if (still != null) return still;
+        }
         // On 8 GB devices, pairing a 12 MP YUV_420_888 burst stream with preview causes
         // Android's camera HAL (DMA-BUF/ISP rings), ImageReader, and guest pixel-buffer
         // pools to spike hundreds of megabytes and trigger Android LMK seconds after
@@ -330,6 +336,14 @@ final class CameraLink implements Closeable {
                     return selectSize(sizes, 4096, 3072);
         }
         return previewSize(context, sizes);
+    }
+
+    private static boolean mateRearCamera(CameraCharacteristics info) {
+        return Device.isMate40ProPlus() &&
+               "HUAWEI/NOP-AN00/HWNOP:12/HUAWEINOP-AN00/103.0.0.163C00:user/release-keys"
+                       .equals(Build.FINGERPRINT) &&
+               Integer.valueOf(CameraCharacteristics.LENS_FACING_BACK)
+                       .equals(info.get(CameraCharacteristics.LENS_FACING));
     }
 
     static Size selectSmallestSize(Size[] sizes, int maxLongSide, int maxShortSide) {
@@ -596,6 +610,7 @@ final class CameraLink implements Closeable {
             disconnect(client.socket);
             return;
         }
+        Log.w("iDroidCamera", "Paired streams rejected; using preview for stills");
         stillReader.close();
         stillReader = null;
         configureSession(client);
