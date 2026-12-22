@@ -27,6 +27,17 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  scaler:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - name: Test the ARM64 photo scaler
+        run: |
+          mkdir -p build
+          c++ -std=gnu++20 -O2 -pthread kernel/scaler.cpp kernel/log.cpp tests/host/scalertest.cpp -o build/scalertest
+          build/scalertest
+
   apk:
     runs-on: ubuntu-24.04
     timeout-minutes: 20
@@ -51,13 +62,11 @@ jobs:
           NDK="$ANDROID_HOME/ndk/29.0.14206865"
           [ -d "$NDK" ] || "$SDKMANAGER" "ndk;29.0.14206865"
           echo "ANDROID_NDK=$NDK" >> "$GITHUB_ENV"
-      - name: Test native camera and Photos components
+      - name: Test JPEG and camera profiles
         run: |
           mkdir -p build
           c++ -std=c++20 -O2 kernel/jpeg.cpp tests/host/jpegtest.cpp -o build/jpegtest
           build/jpegtest
-          c++ -std=gnu++20 -O2 -pthread kernel/scaler.cpp kernel/log.cpp tests/host/scalertest.cpp -o build/scalertest
-          build/scalertest
           (cd tools/fwprep && ./with-apfs.sh test ./...)
       - uses: actions/cache@v6
         id: runtime
