@@ -53,6 +53,11 @@ struct Format {
   Kind kind = Kind::kNone;
   bool full_range = true;
   int r = 0, g = 0, b = 0, a = 0;  // byte of each component, in a 32-bit pixel
+  uint64_t chroma_step = 2;  // luma samples per chroma sample along either axis
+
+  uint64_t plane_extent(uint64_t extent, int plane) const {
+    return plane ? (extent + chroma_step - 1) / chroma_step : extent;
+  }
 };
 
 Format format_of(uint32_t f) {
@@ -62,6 +67,8 @@ Format format_of(uint32_t f) {
     case 0x20:           return {Kind::kRgb32, true, 1, 2, 3, 0};  // kCVPixelFormatType_32ARGB
     case fourcc("420v"): return {Kind::kYuv8, false};
     case fourcc("420f"): return {Kind::kYuv8, true};
+    case fourcc("444v"): return {.kind = Kind::kYuv8, .full_range = false, .chroma_step = 1};
+    case fourcc("444f"): return {.kind = Kind::kYuv8, .chroma_step = 1};
     case fourcc("x420"): return {Kind::kYuv10, false};
     case fourcc("xf20"): return {Kind::kYuv10, true};
     default:             return {};
@@ -109,12 +116,12 @@ bool knows(const iosurface::Props& p) {
   if (f.kind == Kind::kRgb32)
     return p.plane_count == 0 && p.bytes_per_element == 4 && p.element_width == 1 && p.element_height == 1 &&
            rows_fit(p.offset, p.bytes_per_row, p.height, p.width * 4, p.alloc_size);
-  // Two planes, linear: luma of one component, chroma of two at half the width and height.
+  // Two linear planes: one component for luma and two for chroma at the format's extent.
   const uint64_t unit = f.kind == Kind::kYuv10 ? 2 : 1;
   if (p.plane_count != 2) return false;
   for (int i = 0; i < 2; ++i) {
     const iosurface::Plane& pl = p.planes[i];
-    const uint64_t w = i ? (p.width + 1) / 2 : p.width, h = i ? (p.height + 1) / 2 : p.height;
+    const uint64_t w = f.plane_extent(p.width, i), h = f.plane_extent(p.height, i);
     if (pl.element_width != 1 || pl.element_height != 1 || pl.bytes_per_element != unit * (i ? 2 : 1) ||
         pl.width < w || pl.height < h || !rows_fit(pl.offset, pl.bytes_per_row, h, w * pl.bytes_per_element, p.alloc_size))
       return false;
@@ -124,7 +131,7 @@ bool knows(const iosurface::Props& p) {
 
 namespace {
 
-// (The surface is one knows().) Each plane is taken at the size 4:2:0 gives it, the size
+// (The surface is one knows().) Each plane is taken at its format's extent, the size
 // knows() checked against its rows and allocation: a plane that declares more is read no
 // further.
 Image image_of(const iosurface::Props& p, const uint8_t* base) {
@@ -133,9 +140,11 @@ Image image_of(const iosurface::Props& p, const uint8_t* base) {
   m.w = int(p.width), m.h = int(p.height);
   uint8_t* b = const_cast<uint8_t*>(base);
   if (m.yuv()) {
-    for (int i = 0; i < 2; ++i)
-      m.pl[i] = {b + p.planes[i].offset, p.planes[i].bytes_per_row, i ? (m.w + 1) / 2 : m.w, i ? (m.h + 1) / 2 : m.h,
-                 p.planes[i].bytes_per_element};
+    for (int i = 0; i < 2; ++i) {
+      const iosurface::Plane& plane = p.planes[i];
+      m.pl[i] = {b + plane.offset, plane.bytes_per_row,
+                 int(m.f.plane_extent(p.width, i)), int(m.f.plane_extent(p.height, i)), plane.bytes_per_element};
+    }
   } else {
     m.pl[0] = {b + p.offset, p.bytes_per_row, m.w, m.h, 4};  // IOSurfaceOffset: its pixel (0, 0)
   }
@@ -392,7 +401,7 @@ struct PlaneCopy {
   }
 };
 
-// Between two 420v surfaces or two 420f surfaces the colour matrix is the identity.
+// Between two surfaces of the same 8-bit Y'CbCr format the colour matrix is the identity.
 // Each plane reads only its counterpart, with the same sampling and rounding as copy_rows.
 template <int plane>
 void copy_yuv8_rows(void* ctx, int first, int last) {

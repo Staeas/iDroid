@@ -42,7 +42,7 @@ void expect(bool ok, const char* what) {
 }
 
 constexpr uint32_t kBGRA = 0x42475241, k420v = 0x34323076, k420f = 0x34323066, kX420 = 0x78343230,
-                   kXf20 = 0x78663230;
+                   kXf20 = 0x78663230, k444f = 0x34343466, k444v = 0x34343476;
 
 // A linear surface's layout, as IOSurface lays one out: rows 64-byte aligned, the chroma
 // plane after the luma one.
@@ -67,14 +67,17 @@ iosurface::Props bordered() {
 
 iosurface::Props yuv(uint64_t w, uint64_t h, uint32_t format) {
   const bool ten = format == kX420 || format == kXf20;
+  const bool full_chroma = format == k444f || format == k444v;
+  const uint64_t cw = full_chroma ? w : (w + 1) / 2;
+  const uint64_t ch = full_chroma ? h : (h + 1) / 2;
   iosurface::Props p{};
   p.width = w, p.height = h, p.pixel_format = format, p.plane_count = 2;
   const uint16_t unit = ten ? 2 : 1;
-  const uint64_t luma = (w * unit + 63) / 64 * 64, chroma = ((w + 1) / 2 * 2 * unit + 63) / 64 * 64;
+  const uint64_t luma = (w * unit + 63) / 64 * 64, chroma = (cw * 2 * unit + 63) / 64 * 64;
   p.planes[0] = {w, h, 0, luma, luma * h, unit, 1, 1};
-  p.planes[1] = {(w + 1) / 2, (h + 1) / 2, luma * h, chroma, chroma * ((h + 1) / 2), uint16_t(2 * unit), 1, 1};
+  p.planes[1] = {cw, ch, luma * h, chroma, chroma * ch, uint16_t(2 * unit), 1, 1};
   p.bytes_per_row = luma, p.bytes_per_element = unit, p.element_width = 1, p.element_height = 1;
-  p.alloc_size = luma * h + chroma * ((h + 1) / 2);
+  p.alloc_size = luma * h + chroma * ch;
   return p;
 }
 
@@ -132,6 +135,29 @@ int main() {
   expect(scaler::knows(bgra(64, 32)), "knows a linear BGRA surface");
   expect(scaler::knows(yuv(65, 33, k420v)), "knows a linear 420v surface of odd size");
   expect(scaler::knows(yuv(64, 32, kX420)), "knows a linear x420 surface");
+  expect(scaler::knows(yuv(65, 33, k444f)), "knows full-range 444f with two full-sized planes");
+  expect(converts(k444v, 235, 128, 128, 255, 255, 255), "converts video-range 444v to RGB");
+  {
+    // Photos turns the decoder's 420f output into a portrait 444f compositor surface.
+    const auto src = yuv(4, 2, k420f);
+    const auto dst = yuv(2, 4, k444f);
+    std::vector<uint8_t> from(src.alloc_size), to(dst.alloc_size, 55);
+    fill_yuv(src, from, 80, 48, 128);
+    from[src.planes[1].offset + 2] = 176;
+    scaler::copy(src, from.data(), {0, 0, 4, 2}, dst, to.data(), {0, 0, 2, 4}, scaler::kTurn);
+    const uint8_t expected[] = {48, 80, 144, 176};
+    bool filled = true;
+    for (int row = 0; row < 4; ++row) {
+      const uint8_t* y = to.data() + row * dst.planes[0].bytes_per_row;
+      const uint8_t* uv = to.data() + dst.planes[1].offset + row * dst.planes[1].bytes_per_row;
+      filled &= y[0] == 80 && y[1] == 80 && y[2] == 55;
+      filled &= uv[0] == expected[row] && uv[1] == 128 && uv[2] == expected[row] && uv[3] == 128 && uv[4] == 55;
+    }
+    expect(filled, "rotates 420f into 444f, interpolates chroma, and leaves row padding alone");
+    auto short_chroma = dst;
+    short_chroma.planes[1].height = 2;
+    expect(!scaler::knows(short_chroma), "refuses 444f with only half the required chroma rows");
+  }
   {
     iosurface::Props p = yuv(64, 32, k420v);
     p.plane_count = 0;
