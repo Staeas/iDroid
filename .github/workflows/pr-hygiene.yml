@@ -33,7 +33,7 @@ jobs:
         with:
           fetch-depth: 0
       - name: PR hygiene self-tests
-        run: python3 -m unittest discover -s scripts -p 'test_*.py' -v
+        run: python3 -m unittest scripts.test_check_pr_hygiene -v
       - name: Check PR hygiene and gpu/patches
         env:
           EVENT: ${{ github.event_name }}

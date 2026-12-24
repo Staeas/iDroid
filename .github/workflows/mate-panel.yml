@@ -10,6 +10,11 @@ on:
         default: true
   workflow_call:
     inputs:
+      base:
+        description: Base commit for source hygiene checks
+        type: string
+        required: false
+        default: ''
       ref:
         description: Git ref to build and test
         type: string
@@ -61,6 +66,27 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  hygiene:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          ref: ${{ inputs.ref || github.sha }}
+      - name: Check source and patch hygiene
+        env:
+          SYNC_HEAD: ${{ inputs.ref }}
+          SYNC_BASE: ${{ inputs.base }}
+        run: |
+          python3 -m unittest scripts.test_check_pr_hygiene -v
+          if [ -n "$SYNC_HEAD" ]; then
+            test -n "$SYNC_BASE"
+            python3 scripts/check-pr-hygiene.py --base "$SYNC_BASE" --head HEAD
+          else
+            python3 scripts/check-pr-hygiene.py --patches-only
+          fi
+
   scaler:
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 10
@@ -141,12 +167,7 @@ jobs:
       - name: Build Mate Panel
         env:
           MATE_PANEL_RUNTIME_APK: build/upstream-runtime.apk
-          MATE_PANEL_KEYSTORE: ${{ secrets.MATE_PANEL_KEYSTORE }}
-        run: |
-          if [ -n "$MATE_PANEL_KEYSTORE" ]; then
-            printf '%s' "$MATE_PANEL_KEYSTORE" | base64 --decode > build/mate-panel.keystore
-          fi
-          scripts/build-apk.sh
+        run: scripts/build-apk.sh
       - name: Verify package and run Android tests
         run: |
           APK=build/mate-panel-apk/Mate-Panel.apk
@@ -179,11 +200,10 @@ jobs:
           if-no-files-found: error
 
   release:
-    needs: [scaler, apk]
+    needs: [hygiene, scaler, apk]
     if: >-
       (github.event_name == 'push' && github.ref == 'refs/heads/main') ||
-      (github.event_name == 'workflow_dispatch' && inputs.publish_release) ||
-      (github.event_name == 'workflow_call' && inputs.publish_release)
+      inputs.publish_release
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
@@ -193,9 +213,40 @@ jobs:
         with:
           name: Mate-Panel-APK
           path: release
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Sign tested APK with the installed Mate Panel key
+        env:
+          MATE_PANEL_KEYSTORE: ${{ secrets.MATE_PANEL_KEYSTORE }}
+        run: |
+          set -euo pipefail
+          (cd release && sha256sum -c Mate-Panel.apk.sha256)
+          if [ -z "$MATE_PANEL_KEYSTORE" ]; then
+            echo '::error::Set the MATE_PANEL_KEYSTORE Actions secret before publishing an update.' >&2
+            exit 1
+          fi
+          BT="$ANDROID_HOME/build-tools/37.0.0"
+          [ -x "$BT/apksigner" ] || "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" 'build-tools;37.0.0'
+          umask 077
+          printf '%s' "$MATE_PANEL_KEYSTORE" | base64 --decode > "$RUNNER_TEMP/mate-panel.keystore"
+          "$BT/apksigner" sign --ks "$RUNNER_TEMP/mate-panel.keystore" \
+            --ks-pass pass:android --key-pass pass:android \
+            --out release/Mate-Panel-signed.apk release/Mate-Panel.apk
+          mv release/Mate-Panel-signed.apk release/Mate-Panel.apk
+          CERT=$("$BT/apksigner" verify --print-certs release/Mate-Panel.apk \
+            | sed -n 's/^V[^ ]* Signer: certificate SHA-256 digest: //p' | head -1)
+          if [ "$CERT" != '4a0adc2700b11d2b2056b183882ea233d081cc0a2dffe2fe23c276d201701ae0' ]; then
+            echo '::error::The signing key does not match installed Mate Panel updates.' >&2
+            exit 1
+          fi
+          (cd release && sha256sum Mate-Panel.apk > Mate-Panel.apk.sha256)
+          rm -f "$RUNNER_TEMP/mate-panel.keystore"
       - name: Publish GitHub Release
         env:
           GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
           UPSTREAM_TAG: ${{ needs.apk.outputs.tag }}
           SHORT_SHA: ${{ needs.apk.outputs.commit }}
           TARGET_SHA: ${{ inputs.ref || github.sha }}

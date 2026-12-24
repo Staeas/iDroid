@@ -98,9 +98,14 @@ The result is `build/mate-panel-apk/Mate-Panel.apk`. Mate Panel has its own
 Android package and a separate iOS setup. Shut down the guest before switching
 between Mate Panel and iDroid so their displays and memory do not compete.
 
-Local builds retain `build/mate-panel.keystore` for updates. CI can reuse that
-key from the base64-encoded `MATE_PANEL_KEYSTORE` Actions secret. Without the
-secret, each CI run signs its APK with a temporary test key.
+Local builds retain `build/mate-panel.keystore` for updates. CI builds and tests
+with a temporary key. The release job signs the tested APK with the
+base64-encoded `MATE_PANEL_KEYSTORE` Actions secret in a separate job, checks
+that its public certificate matches installed Mate Panel updates, and updates
+the SHA-256 file. Without that secret, builds remain available as test artifacts
+but automatic merging and releases stop before changing `main`. The secret must
+contain the base64 encoding of the existing `build/mate-panel.keystore`; a new
+keystore would not update the app already installed on the phone.
 
 ### Bringing future iDroid releases into Mate Panel
 
@@ -121,6 +126,13 @@ that the Mate Panel workflow carries from the release APK, its source check
 stops the build until that component is rebuilt or the package is repinned.
 GPU changes must also be applied and saved through `scripts/gpu-sources.sh`.
 The phone's rendering and camera behavior still need testing after each update.
+
+`.github/workflows/sync-upstream.yml` checks for a newer official release every
+six hours and creates a sync PR. Its reusable build checks source hygiene, the
+photo scaler, the APK, and the Android tests. If those pass, the release job
+signs the same tested APK, checks that `main` and the PR head have not changed,
+then merges and publishes it. A merge conflict opens an issue. Failed builds or
+missing signing credentials leave the PR open for repair.
 
 Mate Panel keeps its own Android package ID and signing key. An update signed
 with the same key installs over Mate Panel and retains its app data and prepared

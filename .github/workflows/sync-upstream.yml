@@ -22,6 +22,9 @@ jobs:
     outputs:
       has_pr: ${{ steps.merge.outputs.has_pr }}
       branch: ${{ steps.merge.outputs.branch }}
+      base: ${{ steps.merge.outputs.base }}
+      head: ${{ steps.merge.outputs.head }}
+      pr: ${{ steps.merge.outputs.pr }}
       tag: ${{ steps.check.outputs.tag }}
     steps:
       - uses: actions/checkout@v7
@@ -100,6 +103,7 @@ jobs:
           set -euo pipefail
           git config user.name "Mate Panel Sync Bot"
           git config user.email "mate-panel-bot@users.noreply.github.com"
+          echo "base=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
 
           git fetch --no-tags https://github.com/tiann/iDroid.git \
             "refs/tags/${UPSTREAM_TAG}:refs/tags/${UPSTREAM_TAG}"
@@ -108,12 +112,15 @@ jobs:
 
           # If an open PR already exists for this exact upstream commit, just skip.
           if git ls-remote --exit-code --heads origin "$BRANCH" >/dev/null 2>&1; then
-            git fetch origin "$BRANCH"
+            git fetch origin "$BRANCH:refs/remotes/origin/$BRANCH"
             if git merge-base --is-ancestor "$UPSTREAM_COMMIT" "origin/${BRANCH}"; then
-              echo "Sync branch ${BRANCH} already contains ${UPSTREAM_TAG}."
-              echo "has_pr=false" >> "$GITHUB_OUTPUT"
-              echo "branch=${BRANCH}" >> "$GITHUB_OUTPUT"
-              exit 0
+              EXISTING_PR="$(gh pr list --state open --head "$BRANCH" --base main --json number --jq '.[0].number // empty')"
+              if [ -n "$EXISTING_PR" ]; then
+                echo "Sync PR #${EXISTING_PR} already covers ${UPSTREAM_TAG}."
+                echo "has_pr=false" >> "$GITHUB_OUTPUT"
+                echo "branch=${BRANCH}" >> "$GITHUB_OUTPUT"
+                exit 0
+              fi
             fi
           fi
 
@@ -173,8 +180,9 @@ jobs:
             -m "Pinned runtime SHA-256: ${NEW_SHA256}"
 
           git push --force-with-lease origin "HEAD:${BRANCH}"
+          echo "head=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
 
-          PR_BODY="$(printf 'Automated update from official iDroid `%s` to `%s` (`%s`).\n\n- Mate 40 customizations on `main` were preserved via `--no-ff` merge.\n- Updated `scripts/mate-panel-apk.py` with the verified APK SHA-256: `%s`.\n- The Mate Panel APK build and tests run automatically below. Merge this PR once green to publish the new GitHub Release.\n' "$CURRENT_TAG" "$UPSTREAM_TAG" "$UPSTREAM_COMMIT" "$NEW_SHA256")"
+          PR_BODY="$(printf 'Automated update from official iDroid `%s` to `%s` (`%s`).\n\n- Mate 40 customizations on `main` were preserved via `--no-ff` merge.\n- Updated `scripts/mate-panel-apk.py` with the verified APK SHA-256: `%s`.\n- The Mate Panel APK build and tests run automatically. A successful signed build is merged and released; failures leave this PR open.\n' "$CURRENT_TAG" "$UPSTREAM_TAG" "$UPSTREAM_COMMIT" "$NEW_SHA256")"
           PR_NUMBER="$(gh pr list --state open --head "$BRANCH" --base main --json number --jq '.[0].number // empty')"
           if [ -z "$PR_NUMBER" ]; then
             gh pr create --base main --head "$BRANCH" \
@@ -184,18 +192,21 @@ jobs:
             gh pr edit "$PR_NUMBER" --body "$PR_BODY"
           fi
 
+          PR_NUMBER="$(gh pr list --state open --head "$BRANCH" --base main --json number --jq '.[0].number // empty')"
+          test -n "$PR_NUMBER"
           echo "has_pr=true" >> "$GITHUB_OUTPUT"
           echo "branch=${BRANCH}" >> "$GITHUB_OUTPUT"
+          echo "pr=${PR_NUMBER}" >> "$GITHUB_OUTPUT"
 
   verify:
     needs: sync
     if: needs.sync.outputs.has_pr == 'true'
     uses: ./.github/workflows/mate-panel.yml
     permissions:
-      contents: write
-    secrets: inherit
+      contents: read
     with:
-      ref: ${{ needs.sync.outputs.branch }}
+      base: ${{ needs.sync.outputs.base }}
+      ref: ${{ needs.sync.outputs.head }}
       publish_release: false
 
   merge-and-release:
@@ -211,21 +222,82 @@ jobs:
         with:
           name: Mate-Panel-APK
           path: release
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Sign tested APK with the installed Mate Panel key
+        env:
+          MATE_PANEL_KEYSTORE: ${{ secrets.MATE_PANEL_KEYSTORE }}
+        run: |
+          set -euo pipefail
+          (cd release && sha256sum -c Mate-Panel.apk.sha256)
+          if [ -z "$MATE_PANEL_KEYSTORE" ]; then
+            echo '::error::Set the MATE_PANEL_KEYSTORE Actions secret before auto merging an update.' >&2
+            exit 1
+          fi
+          BT="$ANDROID_HOME/build-tools/37.0.0"
+          [ -x "$BT/apksigner" ] || "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" 'build-tools;37.0.0'
+          umask 077
+          printf '%s' "$MATE_PANEL_KEYSTORE" | base64 --decode > "$RUNNER_TEMP/mate-panel.keystore"
+          "$BT/apksigner" sign --ks "$RUNNER_TEMP/mate-panel.keystore" \
+            --ks-pass pass:android --key-pass pass:android \
+            --out release/Mate-Panel-signed.apk release/Mate-Panel.apk
+          mv release/Mate-Panel-signed.apk release/Mate-Panel.apk
+          CERT=$("$BT/apksigner" verify --print-certs release/Mate-Panel.apk \
+            | sed -n 's/^V[^ ]* Signer: certificate SHA-256 digest: //p' | head -1)
+          if [ "$CERT" != '4a0adc2700b11d2b2056b183882ea233d081cc0a2dffe2fe23c276d201701ae0' ]; then
+            echo '::error::The signing key does not match installed Mate Panel updates.' >&2
+            exit 1
+          fi
+          (cd release && sha256sum Mate-Panel.apk > Mate-Panel.apk.sha256)
+          rm -f "$RUNNER_TEMP/mate-panel.keystore"
       - name: Merge verified PR and publish GitHub Release
         env:
           GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
           BRANCH: ${{ needs.sync.outputs.branch }}
+          PR_NUMBER: ${{ needs.sync.outputs.pr }}
+          EXPECTED_BASE: ${{ needs.sync.outputs.base }}
+          EXPECTED_HEAD: ${{ needs.sync.outputs.head }}
           UPSTREAM_TAG: ${{ needs.sync.outputs.tag }}
         run: |
           set -euo pipefail
-          PR_NUMBER="$(gh pr list --state open --head "$BRANCH" --base main --json number --jq '.[0].number // empty')"
           if [ -z "$PR_NUMBER" ]; then
-            echo "No open PR found for ${BRANCH}; skipping merge and release."
-            exit 0
+            echo "::error::No sync PR was recorded for ${BRANCH}; leaving main untouched." >&2
+            exit 1
           fi
-          gh pr merge "$PR_NUMBER" --merge --delete-branch
+          STATE="$(gh pr view "$PR_NUMBER" --json state --jq .state)"
+          CURRENT_HEAD="$(gh pr view "$PR_NUMBER" --json headRefOid --jq .headRefOid)"
+          if [ "$CURRENT_HEAD" != "$EXPECTED_HEAD" ]; then
+            echo "::error::The PR head changed after verification; leaving main untouched." >&2
+            exit 1
+          fi
+          if [ "$STATE" = OPEN ]; then
+            CURRENT_BASE="$(gh pr view "$PR_NUMBER" --json baseRefOid --jq .baseRefOid)"
+            if [ "$CURRENT_BASE" != "$EXPECTED_BASE" ]; then
+              echo "::error::Main changed after verification; leaving main untouched." >&2
+              exit 1
+            fi
+            gh pr merge "$PR_NUMBER" --merge --delete-branch --match-head-commit "$EXPECTED_HEAD"
+          elif [ "$STATE" != MERGED ]; then
+            echo "::error::The sync PR is closed without a merge." >&2
+            exit 1
+          fi
           MERGE_SHA="$(gh pr view "$PR_NUMBER" --json mergeCommit --jq '.mergeCommit.oid')"
-          SHORT_SHA="${MERGE_SHA:0:7}"
+          test -n "$MERGE_SHA"
+          PARENTS="$(gh api "repos/${GH_REPO}/git/commits/${MERGE_SHA}" --jq '[.parents[].sha] | join(" ")')"
+          if [ "$PARENTS" != "$EXPECTED_BASE $EXPECTED_HEAD" ]; then
+            echo "::error::The merged commit does not have the verified parents; release withheld." >&2
+            exit 1
+          fi
+          SOURCE_TREE="$(gh api "repos/${GH_REPO}/git/commits/${EXPECTED_HEAD}" --jq .tree.sha)"
+          MERGED_TREE="$(gh api "repos/${GH_REPO}/git/commits/${MERGE_SHA}" --jq .tree.sha)"
+          if [ "$SOURCE_TREE" != "$MERGED_TREE" ]; then
+            echo "::error::Merged source differs from the verified APK; release withheld." >&2
+            exit 1
+          fi
+          SHORT_SHA="${EXPECTED_HEAD:0:7}"
           RELEASE_TAG="mate-panel-${UPSTREAM_TAG}-${SHORT_SHA}"
           TITLE="Mate Panel (${UPSTREAM_TAG} - ${SHORT_SHA})"
           NOTES="Automated Mate Panel build based on official iDroid \`${UPSTREAM_TAG}\` with Mate 40 Pro+ customizations."
