@@ -661,6 +661,9 @@ the app's network access:
 
 - Outbound access is enabled by default for every guest app and background service,
   including daemons started before an app is opened.
+- AirPlay receiver discovery uses mDNS. While the guest Wi-Fi link is active, `WifiLink`
+  holds Android's `WifiManager.MulticastLock` so replies are not filtered by the Wi-Fi
+  multicast filter; the app declares `CHANGE_WIFI_MULTICAST_STATE` for this purpose.
 - An NECP descriptor is readable while any client has an unread path result.
   The process's epoll thread watches the panel's atomic replacement of `network-v4`
   through inotify and checks the effective IPv4 route again, even while clients are

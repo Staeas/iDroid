@@ -91,6 +91,7 @@ final class WifiLink {
     private boolean freshScans;
     private int reportSeq, scanSeq;
     private LocalSocket socket;
+    private WifiManager.MulticastLock multicastLock;
     private boolean started = true;
     private int pokeGen;
     private Thread worker;
@@ -237,6 +238,9 @@ final class WifiLink {
             return;
         }
 
+        // Android otherwise filters inbound Wi-Fi multicast, including Bonjour/mDNS replies.
+        acquireMulticastLock();
+
         // Publish the primary Wi-Fi state and start the worker before querying scan results
         // so ikernel's initial wifi::wait_for_report() receives the link state right away.
         publish();
@@ -244,11 +248,24 @@ final class WifiLink {
         publishScans();
     }
 
+    private void acquireMulticastLock() {
+        synchronized (lock) {
+            if (!started || multicastLock != null) return;
+            WifiManager wm = app.getSystemService(WifiManager.class);
+            if (wm == null) return;
+            WifiManager.MulticastLock acquired = wm.createMulticastLock("iDroid-mDNS");
+            acquired.setReferenceCounted(false);
+            acquired.acquire();
+            multicastLock = acquired;
+        }
+    }
+
     private void shutdown() {
         ConnectivityManager.NetworkCallback cb;
         BroadcastReceiver r;
         LocalSocket s;
         Thread t;
+        WifiManager.MulticastLock multicast;
         synchronized (lock) {
             fresh = false;
             freshScans = false;
@@ -261,6 +278,8 @@ final class WifiLink {
             socket = null;
             t = worker;
             worker = null;
+            multicast = multicastLock;
+            multicastLock = null;
             lock.notifyAll();
         }
         ConnectivityManager cm = app.getSystemService(ConnectivityManager.class);
@@ -282,6 +301,7 @@ final class WifiLink {
             } catch (IOException ignored) {
             }
         }
+        if (multicast != null && multicast.isHeld()) multicast.release();
         if (t != null) t.interrupt();
     }
 

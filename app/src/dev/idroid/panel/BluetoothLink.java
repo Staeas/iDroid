@@ -11,6 +11,7 @@ import android.bluetooth.le.BluetoothLeScanner;
 import android.bluetooth.le.ScanCallback;
 import android.bluetooth.le.ScanRecord;
 import android.bluetooth.le.ScanResult;
+import android.bluetooth.le.ScanSettings;
 import android.content.Context;
 import android.content.pm.PackageManager;
 import android.net.LocalServerSocket;
@@ -32,6 +33,7 @@ import java.io.FileDescriptor;
 import java.io.IOException;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collections;
 import java.util.List;
 
 /** Foreground discovery, Classic pairing and a single LE client. No HCI passthrough. */
@@ -417,7 +419,11 @@ final class BluetoothLink {
         Reports callback = new Reports();
         long end = SystemClock.elapsedRealtime() + BluetoothDiscovery.SCAN_MS;
         try {
-            scanner.startScan(callback);
+            // This is an explicit foreground scan with a fixed deadline, not background discovery.
+            ScanSettings settings = new ScanSettings.Builder()
+                    .setScanMode(ScanSettings.SCAN_MODE_LOW_LATENCY)
+                    .build();
+            scanner.startScan(Collections.emptyList(), settings, callback);
             long left = end - SystemClock.elapsedRealtime();
             if (left > 0 && !closed) Os.poll(fds, (int) left);
         } finally {
