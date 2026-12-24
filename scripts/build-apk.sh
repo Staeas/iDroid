@@ -97,6 +97,12 @@ fi
 (cd "$O/dex" && zip -q -j ../base.apk classes.dex)
 
 finish_apk() {
+  # Record the source revision in both the official and Mate Panel packages.
+  if [ -e .git ] && revision=$(git describe --always --exclude='*' --abbrev=64 --dirty 2>/dev/null); then
+    mkdir -p "$O/assets"
+    printf '%s\n' "$revision" > "$O/assets/revision.txt"
+    (cd "$O" && zip -q base.apk assets/revision.txt)
+  fi
   "$ZIPALIGN" -f 4 "$O/base.apk" "$O/aligned.apk"
   # Keep the signing key between builds so Android accepts an in-place update.
   [ -f "$KEYSTORE" ] || keytool -genkeypair -keystore "$KEYSTORE" -storepass android -keypass android \

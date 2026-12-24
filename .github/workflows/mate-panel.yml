@@ -47,7 +47,7 @@ jobs:
         with:
           fetch-depth: 0
       - name: Fetch the upstream version tag
-        run: git fetch --no-tags https://github.com/tiann/iDroid.git refs/tags/v0.11.0:refs/tags/v0.11.0
+        run: git fetch --no-tags https://github.com/tiann/iDroid.git refs/tags/v0.12.0:refs/tags/v0.12.0
       - uses: actions/setup-java@v5
         with:
           distribution: temurin
@@ -80,13 +80,13 @@ jobs:
         id: runtime
         with:
           path: build/upstream-runtime.apk
-          key: mate-panel-runtime-c501e64e21f2be1c045e633a153c2aea44e11e032cff4569b2e492b8cc9d262d
+          key: mate-panel-runtime-3990d036f47aebf5391faa9812a79b5ca5a536f70c7f93c8b4c9f528ff3fada8
       - name: Fetch the pinned native runtime
         if: steps.runtime.outputs.cache-hit != 'true'
         run: |
           mkdir -p build
           curl --fail --location --retry 3 \
-            https://github.com/Staeas/iDroid/releases/download/mate-panel-runtime-baab736c/upstream-beta.apk \
+            https://github.com/tiann/iDroid/releases/download/v0.12.0/iDroid-v0.12.0.apk \
             -o build/upstream-runtime.apk
       - name: Build Mate Panel
         env:

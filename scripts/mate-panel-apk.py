@@ -12,8 +12,8 @@ from pathlib import Path
 ANDROID_NS = "http://schemas.android.com/apk/res/android"
 APP_ID = "dev.staeas.matepanel"
 SOURCE_PACKAGE = "dev.idroid.panel"
-BASE_COMMIT = "baab736c481b9eaea98a8765fcbce62f9ee65394"
-RUNTIME_SHA256 = "c501e64e21f2be1c045e633a153c2aea44e11e032cff4569b2e492b8cc9d262d"
+BASE_COMMIT = "84de598348e94b9dc246fa59b4b42888b4da8d51"
+RUNTIME_SHA256 = "3990d036f47aebf5391faa9812a79b5ca5a536f70c7f93c8b4c9f528ff3fada8"
 
 
 def verified_runtime(path):
