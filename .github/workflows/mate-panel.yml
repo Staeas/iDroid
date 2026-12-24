@@ -3,6 +3,39 @@ name: Mate Panel APK
 
 on:
   workflow_dispatch:
+    inputs:
+      publish_release:
+        description: Publish a GitHub Release with the built APK
+        type: boolean
+        default: true
+  workflow_call:
+    inputs:
+      ref:
+        description: Git ref to build and test
+        type: string
+        required: false
+        default: ''
+      publish_release:
+        description: Publish a GitHub Release with the built APK
+        type: boolean
+        required: false
+        default: false
+  pull_request:
+    branches: [main]
+    paths:
+      - '.github/workflows/mate-panel.yml'
+      - 'app/**'
+      - 'CMakeLists.txt'
+      - 'gpu/**'
+      - 'kernel/**'
+      - 'tools/fwprep/**'
+      - 'scripts/build.sh'
+      - 'scripts/build-apk.sh'
+      - 'scripts/build-fwprep.sh'
+      - 'scripts/mate-panel-apk.py'
+      - 'tests/android/**'
+      - 'tests/host/jpegtest.cpp'
+      - 'tests/host/scalertest.cpp'
   push:
     branches: [main]
     paths:
@@ -24,7 +57,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: mate-panel-apk-${{ github.ref }}
+  group: mate-panel-apk-${{ inputs.ref || github.ref }}
   cancel-in-progress: true
 
 jobs:
@@ -33,6 +66,8 @@ jobs:
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.ref || github.sha }}
       - name: Test the ARM64 photo scaler
         run: |
           mkdir -p build
@@ -42,12 +77,25 @@ jobs:
   apk:
     runs-on: ubuntu-24.04
     timeout-minutes: 35
+    outputs:
+      tag: ${{ steps.pin.outputs.tag }}
+      sha256: ${{ steps.pin.outputs.sha256 }}
+      commit: ${{ steps.meta.outputs.commit }}
     steps:
       - uses: actions/checkout@v7
         with:
           fetch-depth: 0
+          ref: ${{ inputs.ref || github.sha }}
+      - name: Read pinned upstream runtime
+        id: pin
+        run: python3 scripts/mate-panel-apk.py info >> "$GITHUB_OUTPUT"
+      - name: Record source commit
+        id: meta
+        run: echo "commit=$(git rev-parse --short=7 HEAD)" >> "$GITHUB_OUTPUT"
       - name: Fetch the upstream version tag
-        run: git fetch --no-tags https://github.com/tiann/iDroid.git refs/tags/v0.12.0:refs/tags/v0.12.0
+        env:
+          UPSTREAM_TAG: ${{ steps.pin.outputs.tag }}
+        run: git fetch --no-tags https://github.com/tiann/iDroid.git "refs/tags/${UPSTREAM_TAG}:refs/tags/${UPSTREAM_TAG}"
       - uses: actions/setup-java@v5
         with:
           distribution: temurin
@@ -80,13 +128,15 @@ jobs:
         id: runtime
         with:
           path: build/upstream-runtime.apk
-          key: mate-panel-runtime-3990d036f47aebf5391faa9812a79b5ca5a536f70c7f93c8b4c9f528ff3fada8
+          key: mate-panel-runtime-${{ steps.pin.outputs.sha256 }}
       - name: Fetch the pinned native runtime
         if: steps.runtime.outputs.cache-hit != 'true'
+        env:
+          UPSTREAM_URL: ${{ steps.pin.outputs.url }}
         run: |
           mkdir -p build
           curl --fail --location --retry 3 \
-            https://github.com/tiann/iDroid/releases/download/v0.12.0/iDroid-v0.12.0.apk \
+            "$UPSTREAM_URL" \
             -o build/upstream-runtime.apk
       - name: Build Mate Panel
         env:
@@ -127,3 +177,39 @@ jobs:
             build/mate-panel-apk/Mate-Panel.apk
             build/mate-panel-apk/Mate-Panel.apk.sha256
           if-no-files-found: error
+
+  release:
+    needs: [scaler, apk]
+    if: >-
+      (github.event_name == 'push' && github.ref == 'refs/heads/main') ||
+      (github.event_name == 'workflow_dispatch' && inputs.publish_release) ||
+      (github.event_name == 'workflow_call' && inputs.publish_release)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: Mate-Panel-APK
+          path: release
+      - name: Publish GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          UPSTREAM_TAG: ${{ needs.apk.outputs.tag }}
+          SHORT_SHA: ${{ needs.apk.outputs.commit }}
+          TARGET_SHA: ${{ inputs.ref || github.sha }}
+        run: |
+          RELEASE_TAG="mate-panel-${UPSTREAM_TAG}-${SHORT_SHA}"
+          TITLE="Mate Panel (${UPSTREAM_TAG} - ${SHORT_SHA})"
+          NOTES="Automated Mate Panel build based on official iDroid \`${UPSTREAM_TAG}\` with Mate 40 Pro+ customizations."
+          if gh release view "$RELEASE_TAG" >/dev/null 2>&1; then
+            gh release upload "$RELEASE_TAG" release/Mate-Panel.apk release/Mate-Panel.apk.sha256 --clobber
+          else
+            gh release create "$RELEASE_TAG" \
+              release/Mate-Panel.apk release/Mate-Panel.apk.sha256 \
+              --target "$TARGET_SHA" \
+              --title "$TITLE" \
+              --notes "$NOTES" \
+              --latest
+          fi

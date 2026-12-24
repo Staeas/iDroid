@@ -12,6 +12,8 @@ from pathlib import Path
 ANDROID_NS = "http://schemas.android.com/apk/res/android"
 APP_ID = "dev.staeas.matepanel"
 SOURCE_PACKAGE = "dev.idroid.panel"
+RUNTIME_TAG = "v0.12.0"
+RUNTIME_URL = f"https://github.com/tiann/iDroid/releases/download/{RUNTIME_TAG}/iDroid-{RUNTIME_TAG}.apk"
 BASE_COMMIT = "84de598348e94b9dc246fa59b4b42888b4da8d51"
 RUNTIME_SHA256 = "3990d036f47aebf5391faa9812a79b5ca5a536f70c7f93c8b4c9f528ff3fada8"
 
@@ -85,8 +87,18 @@ def add_runtime(runtime, output):
                 target.writestr(entry, data)
 
 
+def print_info():
+    print(f"tag={RUNTIME_TAG}")
+    print(f"url={RUNTIME_URL}")
+    print(f"commit={BASE_COMMIT}")
+    print(f"sha256={RUNTIME_SHA256}")
+
+
 if __name__ == "__main__":
-    if len(sys.argv) != 4 or sys.argv[1] not in {"prepare", "add-runtime"}:
-        raise SystemExit("Usage: mate-panel-apk.py prepare|add-runtime UPSTREAM_APK BUILD_DIRECTORY")
-    operation = prepare if sys.argv[1] == "prepare" else add_runtime
-    operation(Path(sys.argv[2]), Path(sys.argv[3]))
+    if len(sys.argv) == 2 and sys.argv[1] == "info":
+        print_info()
+    elif len(sys.argv) == 4 and sys.argv[1] in {"prepare", "add-runtime"}:
+        operation = prepare if sys.argv[1] == "prepare" else add_runtime
+        operation(Path(sys.argv[2]), Path(sys.argv[3]))
+    else:
+        raise SystemExit("Usage: mate-panel-apk.py info | prepare|add-runtime UPSTREAM_APK BUILD_DIRECTORY")
