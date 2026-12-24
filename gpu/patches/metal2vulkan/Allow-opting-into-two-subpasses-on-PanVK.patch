@@ -1,0 +1,32 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Codex <codex@openai.com>
+Date: Wed, 23 Dec 2026 01:25:18 +0800
+Subject: [PATCH] Allow opting into two subpasses on PanVK
+
+On Mali-G78 MC24, selected Liquid Glass controls and the camera zoom control turn magenta with the ordinary render-pass path. Reuse the two-subpass own-inputs path on affected PanVK setups. Keep the existing path unless the host opts in.
+
+Upstream-Status: Pending
+Signed-off-by: Codex <codex@openai.com>
+---
+ crates/metal2vulkan-runtime/src/device.rs | 8 +++++++-
+ 1 file changed, 7 insertions(+), 1 deletion(-)
+
+diff --git a/crates/metal2vulkan-runtime/src/device.rs b/crates/metal2vulkan-runtime/src/device.rs
+index 9ea72080829b5c3b263194648477c7ae4105fb2c..251bb6c1644e3c4e8ab6d8af8baa9a26efa90d57 100644
+--- a/crates/metal2vulkan-runtime/src/device.rs
++++ b/crates/metal2vulkan-runtime/src/device.rs
+@@ -1296,7 +1296,13 @@ impl Device {
+         let driver = vulkan12.driver_id;
+         let qualcomm = driver == vk::DriverId::QUALCOMM_PROPRIETARY;
+         let arm_proprietary = driver == vk::DriverId::ARM_PROPRIETARY;
+-        let adreno_two_subpasses = qualcomm;
++        // Allow affected PanVK setups to use the same attachment-read path as Adreno.
++        let panvk_two_subpasses = driver == vk::DriverId::MESA_PANVK
++            && std::env::var_os("M2V_PANVK_TWO_SUBPASSES").is_some();
++        let adreno_two_subpasses = qualcomm || panvk_two_subpasses;
++        if panvk_two_subpasses {
++            eprintln!("metal2vulkan: two-subpass attachment reads enabled on PanVK");
++        }
+         let rebinds_arrays = qualcomm;
+         let adreno_drain_compute_bda = qualcomm;
+         let driver_id = vulkan12.driver_id.as_raw();

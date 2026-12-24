@@ -9,6 +9,7 @@ on:
       - '.github/workflows/mate-panel.yml'
       - 'app/**'
       - 'CMakeLists.txt'
+      - 'gpu/**'
       - 'kernel/**'
       - 'tools/fwprep/**'
       - 'scripts/build.sh'
@@ -40,7 +41,7 @@ jobs:
 
   apk:
     runs-on: ubuntu-24.04
-    timeout-minutes: 20
+    timeout-minutes: 35
     steps:
       - uses: actions/checkout@v7
         with:
@@ -68,6 +69,13 @@ jobs:
           c++ -std=c++20 -O2 kernel/jpeg.cpp tests/host/jpegtest.cpp -o build/jpegtest
           build/jpegtest
           (cd tools/fwprep && ./with-apfs.sh test ./...)
+      - name: Android graphics toolchain
+        run: |
+          scripts/gpu-sources.sh reims-vgpu metal2vulkan
+          toolchain=$(sed -n 's/^channel = "\([^"]*\)"/\1/p' work/src/reims-vgpu/rust-toolchain.toml)
+          test -n "$toolchain"
+          rustup toolchain install "$toolchain" --profile minimal --target aarch64-linux-android
+          echo "RUSTUP_TOOLCHAIN=$toolchain" >> "$GITHUB_ENV"
       - uses: actions/cache@v6
         id: runtime
         with:
@@ -98,7 +106,7 @@ jobs:
           grep -F "package: name='dev.staeas.matepanel'" build/mate-panel-apk/badging.txt
           grep -F "application-label:'Mate Panel'" build/mate-panel-apk/badging.txt
           unzip -Z1 "$APK" > build/mate-panel-apk/contents.txt
-          for file in libikernel.so libgpuhost.so libidroid_vulkan.so libvulkan_panfrost.so libfwprep.so; do
+          for file in libikernel.so libgpuhost.so libreims_vgpu.so libreims_vgpu_compile.so libidroid_vulkan.so libvulkan_panfrost.so libfwprep.so; do
             grep -Fx "lib/arm64-v8a/$file" build/mate-panel-apk/contents.txt
           done
           grep -Fx "assets/gpu/reims-graphics.bundle/reims-graphics" build/mate-panel-apk/contents.txt

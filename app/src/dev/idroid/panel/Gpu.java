@@ -245,6 +245,7 @@ final class Gpu {
                 List<String> cmd = a.command(libs, host, policy.turnip);
                 if (directPanvkDisplay && a.driver == Driver.PANVK && a.probe == Probe.EXPERIMENTAL)
                     Collections.addAll(cmd, "--env", "IDROID_DISPLAY_DIRECT=1");
+                addMatePanvkOptions(cmd, device, a, Build.FINGERPRINT);
                 cmd.addAll(hostFlags(home));
                 PhoneDisplay drawn = a.probe.cpuRendering() ? lighter : display;
                 // The pictures are the guest's panel (--mode): the app lays the panel out by
@@ -470,6 +471,16 @@ final class Gpu {
             return;
         }
         promoteRemembered(order, saved, stamp);
+    }
+
+    static void addMatePanvkOptions(List<String> command, Device device, Attempt attempt, String fingerprint) {
+        // The original render-pass path draws selected Liquid Glass and Camera
+        // controls magenta on this Mate 40 Pro+ build. Keep the workaround scoped
+        // to the tested PanVK compositor.
+        if (device == Device.PHONE && MATE40_PANVK_BUILD.equals(fingerprint)
+                && attempt.driver == Driver.PANVK
+                && (attempt.probe == Probe.YES || attempt.probe == Probe.EXPERIMENTAL))
+            Collections.addAll(command, "--env", "M2V_PANVK_TWO_SUBPASSES=1");
     }
 
     /** Without the attempts that leave iOS drawn on the CPU (a host for the wallpapers alone), unless allowed. */

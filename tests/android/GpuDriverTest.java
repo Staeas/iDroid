@@ -520,6 +520,16 @@ public class GpuDriverTest {
         checkAttempt(phone.get(1), Gpu.Driver.SYSTEM, false, false, Gpu.Probe.YES);
         if (phone.size() != count) throw new AssertionError("a startup preference must keep all fallbacks");
 
+        List<String> options = new java.util.ArrayList<>();
+        Gpu.addMatePanvkOptions(options, Device.PHONE, phone.get(0), build);
+        if (!options.equals(Arrays.asList("--env", "M2V_PANVK_TWO_SUBPASSES=1")))
+            throw new AssertionError("tested Mate PanVK compositor needs the two-subpass path");
+        options.clear();
+        Gpu.addMatePanvkOptions(options, Device.PHONE, phone.get(0), build + "-ota");
+        Gpu.addMatePanvkOptions(options, Device.PHONE, phone.get(1), build);
+        Gpu.addMatePanvkOptions(options, Device.PAD, phone.get(0), build);
+        if (!options.isEmpty()) throw new AssertionError("unexpected PanVK workarounds");
+
         List<Gpu.Attempt> system = Gpu.attempts(Device.PHONE, drivers, true, false);
         Gpu.prioritizeStartup(system, old, "current", Device.PHONE, Gpu.DriverMode.SYSTEM, build);
         checkAttempt(system.get(0), Gpu.Driver.SYSTEM, false, false, Gpu.Probe.YES);

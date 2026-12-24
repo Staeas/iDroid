@@ -28,11 +28,14 @@ def verified_runtime(path):
 def prepare(runtime, output):
     verified_runtime(runtime)
     # The libraries and guest components carried over from the pinned APK
-    # must still match its source. build-apk.sh rebuilds ikernel and fwprep.
+    # must still match its source. build-apk.sh rebuilds ikernel, fwprep and
+    # the host graphics runtime. The pinned guest graphics bundle uses the
+    # same reims-vgpu sources and wire protocol.
     native_inputs = [
         "app/jni", "guest", "gpu", "tools/display-relay.c",
         "scripts/build-*.sh", "scripts/gpu-sources.sh",
         ":(exclude)gpu/README.md", ":(exclude)gpu/perf",
+        ":(exclude)gpu/patches/metal2vulkan",
         ":(exclude)scripts/build-apk.sh", ":(exclude)scripts/build.sh",
         ":(exclude)scripts/build-fwprep.sh",
     ]
@@ -71,6 +74,8 @@ def add_runtime(runtime, output):
     replacements = {
         "lib/arm64-v8a/libikernel.so": Path("build/android/ikernel"),
         "lib/arm64-v8a/libfwprep.so": Path("build/android/fwprep"),
+        "lib/arm64-v8a/libreims_vgpu.so": output / "libreims_vgpu.so",
+        "lib/arm64-v8a/libreims_vgpu_compile.so": output / "libreims_vgpu_compile.so",
     }
     with zipfile.ZipFile(runtime) as source, zipfile.ZipFile(output / "base.apk", "a") as target:
         for entry in source.infolist():

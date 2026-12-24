@@ -107,9 +107,16 @@ finish_apk() {
   echo "build-apk.sh: version $VERSION_NAME ($VERSION_CODE)"
 }
 
+NDK="${ANDROID_NDK:-$SDK/ndk/29.0.14206865}"
+CC="$NDK/toolchains/llvm/prebuilt/$(ls "$NDK/toolchains/llvm/prebuilt" | head -1)/bin/aarch64-linux-android29-clang"
 if [ -n "$MATE_RUNTIME" ]; then
   scripts/build.sh
   scripts/build-fwprep.sh android
+  scripts/gpu-sources.sh reims-vgpu metal2vulkan
+  RVG_COMMITTED_METALLIBS=1 scripts/build-gpu.sh lib
+  STRIP="$(dirname "$CC")/llvm-strip"
+  "$STRIP" -o "$O/libreims_vgpu.so" build/gpu/dist/lib/libreims_vgpu.so
+  "$STRIP" -o "$O/libreims_vgpu_compile.so" build/gpu/dist/bin/reims-vgpu-compile
   python3 scripts/mate-panel-apk.py add-runtime "$MATE_RUNTIME" "$O"
   finish_apk
   exit
@@ -119,8 +126,6 @@ mkdir -p "$O/lib/arm64-v8a"
 cp build/android/ikernel "$O/lib/arm64-v8a/libikernel.so"
 # The display link's two native pieces: the app's library and the relay a host of another user
 # runs as the app's (tools/display-relay.c), a program named as a library so that it is unpacked.
-NDK="${ANDROID_NDK:-$SDK/ndk/29.0.14206865}"
-CC="$NDK/toolchains/llvm/prebuilt/$(ls "$NDK/toolchains/llvm/prebuilt" | head -1)/bin/aarch64-linux-android29-clang"
 "$CC" -O2 -Wall -Wextra -shared -fPIC -o "$O/lib/arm64-v8a/libidroidpanel.so" app/jni/display.c app/jni/video.c \
   -landroid -lnativewindow -llog -ldl
 "$CC" -O2 -Wall -Wextra -fPIE -pie -o "$O/lib/arm64-v8a/libidroidrelay.so" tools/display-relay.c
