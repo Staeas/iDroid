@@ -247,7 +247,7 @@ jobs:
             --out release/Mate-Panel-signed.apk release/Mate-Panel.apk
           mv release/Mate-Panel-signed.apk release/Mate-Panel.apk
           CERT=$("$BT/apksigner" verify --print-certs release/Mate-Panel.apk \
-            | sed -n 's/^V[^ ]* Signer: certificate SHA-256 digest: //p' | head -1)
+            | sed -n 's/^Signer #1 certificate SHA-256 digest: //p' | head -1)
           if [ "$CERT" != '4a0adc2700b11d2b2056b183882ea233d081cc0a2dffe2fe23c276d201701ae0' ]; then
             echo '::error::The signing key does not match installed Mate Panel updates.' >&2
             exit 1
