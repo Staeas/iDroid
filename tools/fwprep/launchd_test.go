@@ -1180,6 +1180,76 @@ func TestControlWidgetIntentDaemons(t *testing.T) {
 	}
 }
 
+func TestSiriKnowledgeDaemonOnDemand(t *testing.T) {
+	const label = "com.apple.siriknowledged"
+	const key = "/System/Library/LaunchDaemons/com.apple.siriknowledged.plist"
+	for _, l := range launchdDisabledLabels {
+		if l == label {
+			t.Fatalf("%s is in launchdDisabledLabels", label)
+		}
+	}
+	reenabled := false
+	for _, l := range launchdReenabledLabels {
+		reenabled = reenabled || l == label
+	}
+	if !reenabled {
+		t.Fatalf("%s is missing from launchdReenabledLabels", label)
+	}
+
+	services := map[string]any{
+		"com.apple.siri.reference_resolution_module": true,
+		"com.apple.siri.conversation_context_module": true,
+	}
+	doc := map[string]any{"LaunchDaemons": map[string]any{
+		key: map[string]any{
+			"Label":        label,
+			"RunAtLoad":    true,
+			"KeepAlive":    true,
+			"LaunchEvents": map[string]any{"com.apple.notifyd.matching": map[string]any{}},
+			"MachServices": services,
+		},
+	}}
+	pruneLaunchdDoc(doc)
+	job, ok := doc["LaunchDaemons"].(map[string]any)[key].(map[string]any)
+	if !ok {
+		t.Fatalf("%s was removed from launchd.plist", label)
+	}
+	if !reflect.DeepEqual(job["MachServices"], services) {
+		t.Errorf("%s MachServices = %#v, want %#v", label, job["MachServices"], services)
+	}
+	for _, eager := range []string{"RunAtLoad", "KeepAlive", "LaunchEvents"} {
+		if _, present := job[eager]; present {
+			t.Errorf("%s kept %s: it would start without being asked", label, eager)
+		}
+	}
+
+	db := filepath.Join(t.TempDir(), "com.apple.xpc.launchd")
+	if err := os.MkdirAll(db, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	old, err := plist.MarshalIndent(map[string]any{label: true}, plist.XMLFormat, "\t")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(db, "disabled.plist"), old, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := disableDaemons(db, false); err != nil {
+		t.Fatal(err)
+	}
+	raw, err := os.ReadFile(filepath.Join(db, "disabled.plist"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var disabled map[string]any
+	if _, err := plist.Unmarshal(raw, &disabled); err != nil {
+		t.Fatal(err)
+	}
+	if _, off := disabled[label]; off {
+		t.Errorf("%s remains disabled on an existing root", label)
+	}
+}
+
 // bookassetd is not disabled: Apple Books imports and opens local EPUB/PDF files through
 // its Mach service, and an old root that had it disabled gets it back on demand.
 func TestBookassetdReenabled(t *testing.T) {

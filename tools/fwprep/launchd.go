@@ -19,7 +19,7 @@ import (
 
 // Bump whenever the pruning rules change so existing roots automatically re-prune from
 // launchd.plist.orig on the next `fwprep job`.
-const launchdPruneVersion = "p1-2-v38\n"
+const launchdPruneVersion = "p1-2-v39\n"
 
 // Daemons backed by the App cryptex (141-08824-252.dmg). When a root lacks
 // private/preboot/Cryptexes/App (e.g. an older root booting offline before backfill, or a
@@ -144,7 +144,6 @@ var launchdDisabledLabels = []string{
 	"com.apple.contextstored",
 	"com.apple.coreduetd",
 	"com.apple.suggestd",
-	"com.apple.siriknowledged",
 	"com.apple.modelcatalogd",
 	"com.apple.modelmanagerd",
 	"com.apple.visualintelligenced",
@@ -389,6 +388,8 @@ var launchdReenabledLabels = append([]string{
 	"com.apple.nanoregistrylaunchd",
 	"com.apple.dasd",
 	"com.apple.assistantd",
+	// Siri's entity resolution, conversation context, and vocabulary XPC services.
+	"com.apple.siriknowledged",
 	// Keep Siri speech output and local App Intents available on demand.
 	"com.apple.sirittsd",
 	"com.apple.siriappintentsd",
