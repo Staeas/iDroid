@@ -107,6 +107,18 @@ STUBS.update({
     "android.net.wifi.WifiManager": """
         public static final String SCAN_RESULTS_AVAILABLE_ACTION="scan", WIFI_STATE_CHANGED_ACTION="state",
             RSSI_CHANGED_ACTION="signal", NETWORK_STATE_CHANGED_ACTION="network";
+        public static class MulticastLock {
+            private boolean held;
+            public void setReferenceCounted(boolean value) {}
+            public void acquire() { held = true; }
+            public boolean isHeld() { return held; }
+            public void release() {
+                if (!held) throw new AssertionError("multicast lock released while not held");
+                held = false;
+            }
+        }
+        public final MulticastLock multicast = new MulticastLock();
+        public MulticastLock createMulticastLock(String tag) { return multicast; }
         public boolean isWifiEnabled() { return true; }
         public boolean startScan() { return true; }
         public Runnable duringInfo, duringScan;
@@ -259,6 +271,7 @@ public class WifiReplay {
         app.fine = true;
         app.wm.duringInfo = () -> { throw new AssertionError("queried the default Wi-Fi network"); };
         WifiLink.start(app);
+        if (!app.wm.multicast.isHeld()) throw new AssertionError("mDNS multicast lock not acquired");
         LocalSocket s = take(LocalSocket.opened);
         identity(s, cached ? name : display.ssid, cached ? address : fallback);
         take(s.packets); // initial scan table
@@ -338,11 +351,14 @@ public class WifiReplay {
             }
             WifiLink.start(app);
             snapshot(true);
+            if (!app.wm.multicast.isHeld()) throw new AssertionError("mDNS multicast lock not acquired");
             ConnectivityManager.NetworkCallback old = app.cm.callback;
             WifiLink.stop();
+            if (app.wm.multicast.isHeld()) throw new AssertionError("mDNS multicast lock not released");
             app.wm.level = -40;
             WifiLink.start(app);
             LocalSocket s = snapshot(true);
+            if (!app.wm.multicast.isHeld()) throw new AssertionError("mDNS multicast lock not reacquired");
             CarPlay.pending = 1234;
             WifiLink.refresh();
             ByteBuffer pending = report(s, true);
@@ -387,6 +403,7 @@ public class WifiReplay {
         } finally {
             WifiLink.stop();
         }
+        if (app.wm.multicast.isHeld()) throw new AssertionError("mDNS multicast lock leaked");
         if (!app.cm.registered.isEmpty() || app.receiver != null) throw new AssertionError("leaked registration");
     }
 }
