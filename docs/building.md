@@ -81,17 +81,17 @@ scripts/build-apk.sh
 
 The **Mate Panel APK** workflow builds and tests the Android app on a Linux
 runner. It packages the open-source native libraries and guest components from
-the exact upstream beta recorded in `scripts/mate-panel-apk.py`, without any
-Apple firmware. The assembler checks the APK's SHA-256 and verifies that the
-native sources still match that build. Use the fork's
-[archived upstream APK](https://github.com/Staeas/iDroid/releases/tag/mate-panel-runtime-baab736c)
-for local builds.
+the exact [iDroid 0.12.0 release APK](https://github.com/tiann/iDroid/releases/tag/v0.12.0)
+recorded in `scripts/mate-panel-apk.py`, without any Apple firmware. It rebuilds
+`ikernel`, `fwprep`, and the GPU runtime from this fork's source. The assembler
+checks the release APK's SHA-256 and verifies that other native sources still
+match that release.
 
 With the pinned APK available locally, build with the Android SDK, a JDK, and
 Python 3.
 
 ```sh
-MATE_PANEL_RUNTIME_APK=/path/to/upstream-beta.apk scripts/build-apk.sh
+MATE_PANEL_RUNTIME_APK=/path/to/iDroid-v0.12.0.apk scripts/build-apk.sh
 ```
 
 The result is `build/mate-panel-apk/Mate-Panel.apk`. Mate Panel has its own
@@ -101,6 +101,30 @@ between Mate Panel and iDroid so their displays and memory do not compete.
 Local builds retain `build/mate-panel.keystore` for updates. CI can reuse that
 key from the base64-encoded `MATE_PANEL_KEYSTORE` Actions secret. Without the
 secret, each CI run signs its APK with a temporary test key.
+
+### Bringing future iDroid releases into Mate Panel
+
+Keep Mate Panel's changes as commits on the fork's `main` branch. Fetch the
+official repository and merge its next release tag into that branch. Resolve
+conflicts against both histories, then rebuild and test the Mate Panel APK.
+For example, the 0.12.0 update used:
+
+```sh
+git fetch https://github.com/tiann/iDroid.git --tags
+git merge --no-ff v0.12.0
+```
+
+For each new release, update the release commit and verified APK SHA-256 in
+`scripts/mate-panel-apk.py`, plus the tag, download URL, and cache key in
+`.github/workflows/mate-panel.yml`. If upstream changes a native component
+that the Mate Panel workflow carries from the release APK, its source check
+stops the build until that component is rebuilt or the package is repinned.
+GPU changes must also be applied and saved through `scripts/gpu-sources.sh`.
+The phone's rendering and camera behavior still need testing after each update.
+
+Mate Panel keeps its own Android package ID and signing key. An update signed
+with the same key installs over Mate Panel and retains its app data and prepared
+iOS firmware; installing the official iDroid package is a separate operation.
 
 ## Deploying from a computer (`scripts/demo.sh`)
 
