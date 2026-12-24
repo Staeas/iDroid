@@ -202,8 +202,10 @@ jobs:
     needs: sync
     if: needs.sync.outputs.has_pr == 'true'
     uses: ./.github/workflows/mate-panel.yml
+    # The called workflow declares a release job with write permission. It is
+    # skipped here; the build jobs retain their read-only workflow permission.
     permissions:
-      contents: read
+      contents: write
     with:
       base: ${{ needs.sync.outputs.base }}
       ref: ${{ needs.sync.outputs.head }}
