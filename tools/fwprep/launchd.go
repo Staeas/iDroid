@@ -18,8 +18,8 @@ import (
 )
 
 // Bump whenever the pruning rules change so existing roots automatically re-prune from
-// launchd.plist.orig on the next `fwprep data`.
-const launchdPruneVersion = "p1-2-v37\n"
+// launchd.plist.orig on the next `fwprep job`.
+const launchdPruneVersion = "p1-2-v38\n"
 
 // Daemons backed by the App cryptex (141-08824-252.dmg). When a root lacks
 // private/preboot/Cryptexes/App (e.g. an older root booting offline before backfill, or a
@@ -168,7 +168,6 @@ var launchdDisabledLabels = []string{
 	"com.apple.ThreadCommissionerService",
 
 	// Siri / Speech / AI / MicroLocation / AppIntents.
-	"com.apple.sirittsd",
 	"com.apple.ospredictiond",
 	"com.apple.milod",
 
@@ -249,7 +248,6 @@ var launchdDisabledLabels = []string{
 	// APFS/HFS volume fsctls and EndpointSecurity, crash-looping 20+ times during boot once
 	// searchd / spotlight.IndexAgent are available on demand.
 	"com.apple.fileindexerd",
-	"com.apple.siriappintentsd",
 	"com.apple.remoteappintentsd",
 	"com.apple.contacts.postersyncd",
 	"com.apple.contacts.donation-agent",
@@ -391,6 +389,9 @@ var launchdReenabledLabels = append([]string{
 	"com.apple.nanoregistrylaunchd",
 	"com.apple.dasd",
 	"com.apple.assistantd",
+	// Keep Siri speech output and local App Intents available on demand.
+	"com.apple.sirittsd",
+	"com.apple.siriappintentsd",
 	"com.apple.chronod",
 	"com.apple.locationd",
 	"com.apple.mobile.lockdown",

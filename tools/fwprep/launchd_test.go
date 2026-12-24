@@ -262,7 +262,8 @@ func repruneRoot(t *testing.T, stamp string, fresh, brokenApp bool) {
 	const chronodKey = "/System/Library/LaunchDaemons/com.apple.chronod.plist"
 	onDemand := []string{
 		"com.apple.corespeechd",
-		"com.apple.photoanalysisd", "com.apple.siriactionsd", "com.apple.linkd",
+		"com.apple.photoanalysisd", "com.apple.siriactionsd", "com.apple.sirittsd",
+		"com.apple.siriappintentsd", "com.apple.linkd",
 		"com.apple.intelligentroutingd", "com.apple.generativeexperiencesd",
 		"com.apple.amsaccountsd", "com.apple.appstored", "com.apple.itunesstored",
 		"com.apple.jetpackassetd", "com.apple.duetexpertd", "com.apple.mobileassetd",
