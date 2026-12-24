@@ -22,6 +22,7 @@ jobs:
     outputs:
       has_pr: ${{ steps.merge.outputs.has_pr }}
       branch: ${{ steps.merge.outputs.branch }}
+      tag: ${{ steps.check.outputs.tag }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -196,3 +197,45 @@ jobs:
     with:
       ref: ${{ needs.sync.outputs.branch }}
       publish_release: false
+
+  merge-and-release:
+    needs: [sync, verify]
+    if: needs.sync.outputs.has_pr == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+      pull-requests: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: Mate-Panel-APK
+          path: release
+      - name: Merge verified PR and publish GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BRANCH: ${{ needs.sync.outputs.branch }}
+          UPSTREAM_TAG: ${{ needs.sync.outputs.tag }}
+        run: |
+          set -euo pipefail
+          PR_NUMBER="$(gh pr list --state open --head "$BRANCH" --base main --json number --jq '.[0].number // empty')"
+          if [ -z "$PR_NUMBER" ]; then
+            echo "No open PR found for ${BRANCH}; skipping merge and release."
+            exit 0
+          fi
+          gh pr merge "$PR_NUMBER" --merge --delete-branch
+          MERGE_SHA="$(gh pr view "$PR_NUMBER" --json mergeCommit --jq '.mergeCommit.oid')"
+          SHORT_SHA="${MERGE_SHA:0:7}"
+          RELEASE_TAG="mate-panel-${UPSTREAM_TAG}-${SHORT_SHA}"
+          TITLE="Mate Panel (${UPSTREAM_TAG} - ${SHORT_SHA})"
+          NOTES="Automated Mate Panel build based on official iDroid \`${UPSTREAM_TAG}\` with Mate 40 Pro+ customizations."
+          if gh release view "$RELEASE_TAG" >/dev/null 2>&1; then
+            gh release upload "$RELEASE_TAG" release/Mate-Panel.apk release/Mate-Panel.apk.sha256 --clobber
+          else
+            gh release create "$RELEASE_TAG" \
+              release/Mate-Panel.apk release/Mate-Panel.apk.sha256 \
+              --target "$MERGE_SHA" \
+              --title "$TITLE" \
+              --notes "$NOTES" \
+              --latest
+          fi
