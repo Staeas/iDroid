@@ -18,8 +18,11 @@ the Android phone's.
 - **The cache patch** (`codePatches` in `tools/fwprep/cache.go`, VideoProcessing) takes HEVC
   streams past a rate control that needs each frame's statistics from Apple's encoder.
 - **Finding the receiver** takes the app's local network access (Settings → Hardware and
-  permissions → Local network, Android's `ACCESS_LOCAL_NETWORK`). Without it Android refuses
-  `mDNSResponder`'s multicast queries (`EPERM`), and Screen Mirroring keeps loading its list.
+  permissions → Local network, Android's `ACCESS_LOCAL_NETWORK`). The app also holds Android's
+  Wi-Fi multicast lock while the guest network link is active so mDNS replies can reach
+  `mDNSResponder`; without local-network access Android refuses its queries (`EPERM`), and
+  without multicast reception the receiver list may stay empty. A Mac must have AirPlay Receiver
+  enabled in System Settings → General → AirDrop & Handoff and advertise `_airplay._tcp`.
 
 ## Protocol
 
