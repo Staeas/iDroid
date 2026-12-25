@@ -54,7 +54,6 @@ final class CameraLink implements Closeable {
     private static final class Client {
         final LocalSocket socket;
         final boolean front;
-        final int mode;
         /** The back camera at its widest zoom ratio, the guest's "Back Ultra Wide Camera". */
         final boolean wide;
         // Camera handler only. Each shutter byte needs its own frame on a preview-only stream.
@@ -64,11 +63,10 @@ final class CameraLink implements Closeable {
         // told, as the streams deliver them (before rotation), for every camera opened after.
         String sentCameraId;
         Size sentPreview, sentStill;
-        Client(LocalSocket socket, int mode) {
+        Client(LocalSocket socket, boolean front, boolean wide) {
             this.socket = socket;
-            this.mode = mode;
-            this.front = mode == 7;
-            this.wide = mode == 6;
+            this.front = front;
+            this.wide = wide;
         }
     }
 
@@ -105,8 +103,6 @@ final class CameraLink implements Closeable {
     private Float zoomRatio;
     /** The name the guest's ultrawide lens has in the capabilities and the D27 profile. */
     static final String ULTRA_WIDE = "Back Ultra Wide Camera";
-    static final String TELEPHOTO = "Back Telephoto Camera";
-    static final String LONG_TELEPHOTO = "Back Long Telephoto Camera";
     private int copyRotation;
 
     CameraLink(Activity activity) throws IOException {
@@ -158,9 +154,9 @@ final class CameraLink implements Closeable {
                 }
                 return;
             }
-            if (mode != 5 && mode != 6 && mode != 7 && mode != 10 && mode != 11) return;
+            if (mode != 5 && mode != 6 && mode != 7) return;
             socket.setSoTimeout(0);
-            client = new Client(socket, mode);
+            client = new Client(socket, mode == 7, mode == 6);
             Client previous;
             synchronized (this) {
                 if (closed) return;
@@ -230,7 +226,6 @@ final class CameraLink implements Closeable {
             boolean preferWide = !client.front && Device.current(activity) == Device.PHONE
                     && activity.getSharedPreferences("panel", Context.MODE_PRIVATE).getBoolean(PREFER_WIDE, false);
             Request request = client.front ? Request.FRONT : client.wide ? Request.WIDE
-                    : client.mode == 10 ? Request.TELE : client.mode == 11 ? Request.LONG_TELE
                     : preferWide ? Request.PREFER_WIDE : Request.BACK;
             Source source = sources(activity, manager, request, client.sentCameraId).selected();
             if (source != null) {
@@ -343,14 +338,10 @@ final class CameraLink implements Closeable {
         return previewSize(context, sizes);
     }
 
-    private static boolean mateCameraFirmware() {
+    private static boolean mateRearCamera(CameraCharacteristics info) {
         return Device.isMate40ProPlus() &&
                "HUAWEI/NOP-AN00/HWNOP:12/HUAWEINOP-AN00/103.0.0.163C00:user/release-keys"
-                       .equals(Build.FINGERPRINT);
-    }
-
-    private static boolean mateRearCamera(CameraCharacteristics info) {
-        return mateCameraFirmware() &&
+                       .equals(Build.FINGERPRINT) &&
                Integer.valueOf(CameraCharacteristics.LENS_FACING_BACK)
                        .equals(info.get(CameraCharacteristics.LENS_FACING));
     }
@@ -422,8 +413,7 @@ final class CameraLink implements Closeable {
     private static CameraSelection<Source> sources(Context context, CameraManager manager,
             Request request, String fixedId) throws CameraAccessException {
         CameraSelection<Source> cameras = new CameraSelection<>(request);
-        String[] ids = manager.getCameraIdList();
-        for (String id : ids) {
+        for (String id : manager.getCameraIdList()) {
             // A resumed connection cannot renegotiate sizes if a preference changed while away.
             if (fixedId != null && !fixedId.equals(id)) continue;
             CameraCharacteristics info;
@@ -447,33 +437,7 @@ final class CameraLink implements Closeable {
             cameras.add(new Source(id, info, sizes, still, zoom), front, zoom != null);
             if (cameras.complete()) break;
         }
-        // This firmware reports no sub-1x zoom on logical camera 0, although it names
-        // three additional photographic sensors. Their public Camera2 IDs supply the
-        // real ultra wide and two telephoto images instead of cropping the main sensor.
-        if (mateCameraFirmware()) {
-            Source ultra = matePhysical(context, manager, ids, "4", fixedId);
-            if (ultra != null) cameras.wide = ultra;
-            cameras.tele = matePhysical(context, manager, ids, "6", fixedId);
-            cameras.longTele = matePhysical(context, manager, ids, "7", fixedId);
-        }
         return cameras;
-    }
-
-    private static Source matePhysical(Context context, CameraManager manager, String[] ids,
-            String wanted, String fixedId) throws CameraAccessException {
-        if (fixedId != null && !fixedId.equals(wanted)) return null;
-        boolean listed = false;
-        for (String id : ids) if (wanted.equals(id)) { listed = true; break; }
-        if (!listed) return null;
-        CameraCharacteristics info;
-        try { info = manager.getCameraCharacteristics(wanted); }
-        catch (CameraAccessException | IllegalArgumentException e) { return null; }
-        if (!Integer.valueOf(CameraCharacteristics.LENS_FACING_BACK)
-                .equals(info.get(CameraCharacteristics.LENS_FACING))) return null;
-        Size[] sizes = yuvSizes(info);
-        if (sizes == null) return null;
-        Size still = stillSize(context, info, sizes);
-        return still == null ? null : new Source(wanted, info, sizes, still, null);
     }
 
     static JSONObject capabilities(Context context) throws CameraAccessException, JSONException {
@@ -486,20 +450,8 @@ final class CameraLink implements Closeable {
         if (manager == null) return lenses;
         CameraSelection<Source> cameras = sources(context, manager, Request.INVENTORY, null);
         if (cameras.front != null) lenses.put("Front Camera", lens(cameras.front));
-        if (cameras.back != null) {
-            JSONObject back = lens(cameras.back);
-            // Logical camera 0 lists the ultra wide focal length first, despite using
-            // physical camera 2 for its normal 1x stream. Keep the 1x stream size but
-            // report the optics that actually produced it to the guest and its EXIF.
-            if (mateCameraFirmware()) {
-                try { lensOptics(back, manager.getCameraCharacteristics("2")); }
-                catch (CameraAccessException | IllegalArgumentException ignored) {}
-            }
-            lenses.put("Back Camera", back);
-        }
-        if (!noUltraWide && cameras.wide != null && cameras.wide.zoom == null)
-            lenses.put(ULTRA_WIDE, lens(cameras.wide));
-        if (!noUltraWide && cameras.wide != null && cameras.wide.zoom != null) {
+        if (cameras.back != null) lenses.put("Back Camera", lens(cameras.back));
+        if (!noUltraWide && cameras.wide != null) {
             CameraCharacteristics info = cameras.wide.info;
             Size still = cameras.wide.still;
             float[] focal = info.get(CameraCharacteristics.LENS_INFO_AVAILABLE_FOCAL_LENGTHS);
@@ -524,8 +476,6 @@ final class CameraLink implements Closeable {
             }
             lenses.put(ULTRA_WIDE, wide);
         }
-        if (cameras.tele != null) lenses.put(TELEPHOTO, lens(cameras.tele));
-        if (cameras.longTele != null) lenses.put(LONG_TELEPHOTO, lens(cameras.longTele));
         return lenses;
     }
 
@@ -534,11 +484,6 @@ final class CameraLink implements Closeable {
         Size still = source.still;
         JSONObject lens = new JSONObject();
         lens.put("width", still.getWidth()).put("height", still.getHeight());
-        lensOptics(lens, info);
-        return lens;
-    }
-
-    private static void lensOptics(JSONObject lens, CameraCharacteristics info) throws JSONException {
         float[] focal = info.get(CameraCharacteristics.LENS_INFO_AVAILABLE_FOCAL_LENGTHS);
         float[] apertures = info.get(CameraCharacteristics.LENS_INFO_AVAILABLE_APERTURES);
         SizeF physical = info.get(CameraCharacteristics.SENSOR_INFO_PHYSICAL_SIZE);
@@ -549,6 +494,7 @@ final class CameraLink implements Closeable {
         if (apertures != null && apertures.length > 0) lens.put("LensFNumber", apertures[0]);
         Float focus = info.get(CameraCharacteristics.LENS_INFO_MINIMUM_FOCUS_DISTANCE);
         if (focus != null) lens.put("hasAutoFocus", focus > 0);
+        return lens;
     }
 
     /**

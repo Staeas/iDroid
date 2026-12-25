@@ -30,8 +30,6 @@ const padCameraProfile = "System/Library/PrivateFrameworks/CMCapture.framework/J
 // stream answers (iDroidPortType). "Back Ultra Wide Camera" is the back camera at its widest zoom
 // ratio (the app's CameraLink.widestZoom); its D27 device is the profile's ultra wide one.
 const ultraWideCamera = "Back Ultra Wide Camera"
-const telephotoCamera = "Back Telephoto Camera"
-const longTelephotoCamera = "Back Long Telephoto Camera"
 
 // An iPad's only front camera (Center Stage), which becomes the "Front Camera".
 const padFrontCamera = "Front Ultra Wide Camera"
@@ -43,15 +41,13 @@ var cameraLensKinds = map[string]struct {
 	"Back Camera":   {5, "PortTypeBack"},
 	ultraWideCamera: {6, "PortTypeBackSuperWide"},
 	"Front Camera":  {7, "PortTypeFront"},
-	telephotoCamera: {10, "PortTypeBackTelephoto"},
-	longTelephotoCamera: {11, "PortTypeBackTelephoto"},
 }
 
 // profileLensName is the inventory's name of the D27 profile device `unique`, or "" for none: the
 // wide lenses by their own names, and the ultra wide one by any name that says so.
 func profileLensName(unique string) string {
 	switch unique {
-	case "Back Camera", "Front Camera", ultraWideCamera, telephotoCamera, longTelephotoCamera:
+	case "Back Camera", "Front Camera", ultraWideCamera:
 		return unique
 	}
 	folded := strings.ToLower(strings.ReplaceAll(unique, " ", ""))
@@ -152,7 +148,6 @@ func configureCameraProfile(source []byte, lenses map[string]cameraLens, withMic
 	seen := map[string]bool{}
 	// The back camera's preset names, which the ultra wide device takes where it has none.
 	backPresets := map[string]any{}
-	var backDevice map[string]any
 	hasFront := false
 	for _, entry := range devices {
 		device, _ := entry.(map[string]any)
@@ -160,30 +155,11 @@ func configureCameraProfile(source []byte, lenses map[string]cameraLens, withMic
 		case "Microphone":
 			microphone = device
 		case "Back Camera":
-			backDevice = device
 			multi, _ := device["MultiStream"].(map[string]any)
 			backPresets, _ = multi["AVCaptureSessionPresets"].(map[string]any)
 		case "Front Camera":
 			hasFront = true
 		}
-	}
-	// D27 has no telephoto device. On a phone that advertises a usable physical
-	// telephoto stream, adapt the source profile's back device as a separate Fig
-	// stream. Preserve the pristine profile for future fwprep upgrades.
-	for _, name := range []string{telephotoCamera, longTelephotoCamera} {
-		if _, present := lenses[name]; !present || backDevice == nil {
-			continue
-		}
-		encoded, err := plist.Marshal(backDevice, plist.BinaryFormat)
-		if err != nil {
-			return nil, err
-		}
-		var clone map[string]any
-		if _, err := plist.Unmarshal(encoded, &clone); err != nil {
-			return nil, err
-		}
-		clone["uniqueName"] = name
-		devices = append(devices, clone)
 	}
 	for _, entry := range devices {
 		device, _ := entry.(map[string]any)

@@ -100,25 +100,7 @@ jobs:
           c++ -std=gnu++20 -O2 -pthread kernel/scaler.cpp kernel/log.cpp tests/host/scalertest.cpp -o build/scalertest
           build/scalertest
 
-  camera-provider:
-    runs-on: xcode-27
-    timeout-minutes: 15
-    steps:
-      - uses: actions/checkout@v7
-        with:
-          ref: ${{ inputs.ref || github.sha }}
-      - name: Build Mate Panel iOS camera provider
-        run: |
-          export DEVELOPER_DIR=/Applications/Xcode_27.2.app/Contents/Developer
-          scripts/build-camera.sh
-      - uses: actions/upload-artifact@v7
-        with:
-          name: mate-camera-provider
-          path: build/camera/ISP.mediacapture
-          if-no-files-found: error
-
   apk:
-    needs: camera-provider
     runs-on: ubuntu-24.04
     timeout-minutes: 35
     outputs:
@@ -130,12 +112,6 @@ jobs:
         with:
           fetch-depth: 0
           ref: ${{ inputs.ref || github.sha }}
-      - uses: actions/download-artifact@v8
-        with:
-          name: mate-camera-provider
-          path: build/camera
-      - name: Verify iOS camera provider
-        run: test -s build/camera/ISP.mediacapture
       - name: Read pinned upstream runtime
         id: pin
         run: python3 scripts/mate-panel-apk.py info >> "$GITHUB_OUTPUT"

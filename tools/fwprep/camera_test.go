@@ -219,42 +219,6 @@ func TestCameraUltraWide(t *testing.T) {
 	}
 }
 
-func TestCameraMateTelephotoStreams(t *testing.T) {
-	back := map[string]any{"uniqueName": "Back Camera", "MultiStream": map[string]any{
-		"AVCaptureSessionPresets": map[string]any{"Common": map[string]any{}, "AVCaptureSessionPresetPhoto": map[string]any{}},
-	}}
-	source, err := plist.Marshal(map[string]any{"AVCaptureDevices": []any{back}}, plist.BinaryFormat)
-	if err != nil {
-		t.Fatal(err)
-	}
-	lenses := map[string]cameraLens{
-		"Back Camera":      {Width: 3264, Height: 2448},
-		telephotoCamera:    {Width: 3264, Height: 2448},
-		longTelephotoCamera: {Width: 3264, Height: 2448},
-	}
-	out, err := configureCameraProfile(source, lenses, false)
-	if err != nil {
-		t.Fatal(err)
-	}
-	var got struct{ AVCaptureDevices []map[string]any }
-	if _, err := plist.Unmarshal(out, &got); err != nil {
-		t.Fatal(err)
-	}
-	streams := map[string]uint64{}
-	for _, device := range got.AVCaptureDevices {
-		streams[device["uniqueName"].(string)] = device["iDroidStream"].(uint64)
-		if device["uniqueName"] != "Back Camera" && device["iDroidPortType"] != "PortTypeBackTelephoto" {
-			t.Fatalf("telephoto port = %v", device["iDroidPortType"])
-		}
-	}
-	if len(streams) != 3 || streams["Back Camera"] != 5 || streams[telephotoCamera] != 10 || streams[longTelephotoCamera] != 11 {
-		t.Fatalf("streams = %v", streams)
-	}
-	if _, ok := back["iDroidStream"]; ok {
-		t.Fatal("source profile was modified")
-	}
-}
-
 // D27 on an S24 Ultra: the ultra wide device has no session presets of its own. It takes the
 // back camera's names.
 func TestCameraUltraWideWithoutPresets(t *testing.T) {

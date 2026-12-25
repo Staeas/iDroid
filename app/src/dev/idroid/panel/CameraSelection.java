@@ -4,10 +4,10 @@ package dev.idroid.panel;
 
 /** First usable Camera2 source for each guest lens, in Android's enumeration order. */
 final class CameraSelection<T> {
-    enum Request { INVENTORY, FRONT, BACK, WIDE, PREFER_WIDE, TELE, LONG_TELE }
+    enum Request { INVENTORY, FRONT, BACK, WIDE, PREFER_WIDE }
 
     private final Request request;
-    T front, back, wide, tele, longTele;
+    T front, back, wide;
 
     CameraSelection(Request request) { this.request = request; }
 
@@ -34,7 +34,6 @@ final class CameraSelection<T> {
             case INVENTORY: return front != null && back != null && wide != null;
             case FRONT: return front != null;
             case BACK: return back != null;
-            case TELE: case LONG_TELE: return false;
             default: return wide != null;
         }
     }
@@ -45,8 +44,6 @@ final class CameraSelection<T> {
             case BACK: return back;
             case WIDE: return wide;
             case PREFER_WIDE: return wide != null ? wide : back;
-            case TELE: return tele;
-            case LONG_TELE: return longTele;
             default: throw new IllegalStateException("inventory has no single camera");
         }
     }
