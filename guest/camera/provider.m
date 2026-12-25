@@ -805,7 +805,9 @@ int ISPCaptureDeviceCreate(CFAllocatorRef alloc, CFTypeRef deviceID,
     if (!kind && [name isEqualToString:@"Back Camera"]) kind = 5;
     const char *path = kind == 5 ? "/dev/idroid-camera-stream"
                      : kind == 6 ? "/dev/idroid-camera-ultrawide-stream"
-                     : kind == 7 ? "/dev/idroid-camera-front-stream" : NULL;
+                     : kind == 7 ? "/dev/idroid-camera-front-stream"
+                     : kind == 10 ? "/dev/idroid-camera-telephoto-stream"
+                     : kind == 11 ? "/dev/idroid-camera-long-telephoto-stream" : NULL;
     if (!path) continue;
     BOOL front = kind == 7;
     NSString *port = device[@"iDroidPortType"];

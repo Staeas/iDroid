@@ -36,5 +36,17 @@ public final class CameraSelectionTest {
             throw new AssertionError("no rear ultra wide");
         if (!"back".equals(scan(Request.PREFER_WIDE, ordinary).selected()))
             throw new AssertionError("stale preference must fall back to ordinary rear camera");
+
+        CameraSelection<String> mate = new CameraSelection<>(Request.TELE);
+        mate.back = "0";
+        mate.wide = "4";
+        mate.tele = "6";
+        mate.longTele = "7";
+        if (!"6".equals(mate.selected()))
+            throw new AssertionError("short telephoto must use its own Camera2 source");
+        CameraSelection<String> longMate = new CameraSelection<>(Request.LONG_TELE);
+        longMate.longTele = "7";
+        if (!"7".equals(longMate.selected()))
+            throw new AssertionError("long telephoto must use its own Camera2 source");
     }
 }
