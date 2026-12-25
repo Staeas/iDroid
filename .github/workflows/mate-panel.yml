@@ -30,12 +30,14 @@ on:
     paths:
       - '.github/workflows/mate-panel.yml'
       - 'app/**'
+      - 'guest/camera/**'
       - 'CMakeLists.txt'
       - 'gpu/**'
       - 'kernel/**'
       - 'tools/fwprep/**'
       - 'scripts/build.sh'
       - 'scripts/build-apk.sh'
+      - 'scripts/build-camera.sh'
       - 'scripts/build-fwprep.sh'
       - 'scripts/mate-panel-apk.py'
       - 'tests/android/**'
@@ -46,12 +48,14 @@ on:
     paths:
       - '.github/workflows/mate-panel.yml'
       - 'app/**'
+      - 'guest/camera/**'
       - 'CMakeLists.txt'
       - 'gpu/**'
       - 'kernel/**'
       - 'tools/fwprep/**'
       - 'scripts/build.sh'
       - 'scripts/build-apk.sh'
+      - 'scripts/build-camera.sh'
       - 'scripts/build-fwprep.sh'
       - 'scripts/mate-panel-apk.py'
       - 'tests/android/**'
@@ -66,6 +70,46 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  camera-kept:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      key: ${{ steps.key.outputs.key }}
+      hit: ${{ steps.cache.outputs.cache-hit }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.ref || github.sha }}
+      - id: key
+        run: echo "key=mate-camera-xcode27-${{ hashFiles('guest/camera/**', 'scripts/build-camera.sh') }}" >> "$GITHUB_OUTPUT"
+      - uses: actions/cache/restore@v6
+        id: cache
+        with:
+          path: build/camera/ISP.mediacapture
+          key: ${{ steps.key.outputs.key }}
+          lookup-only: true
+
+  camera-provider:
+    needs: camera-kept
+    if: needs.camera-kept.outputs.hit != 'true'
+    runs-on: xcode-27
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.ref || github.sha }}
+      - name: Build the camera provider with bounded zoom diagnostics
+        run: |
+          DEVELOPER_DIR=/Applications/Xcode_27.2.app/Contents/Developer
+          export DEVELOPER_DIR
+          xcrun --sdk iphoneos --show-sdk-version
+          IDROID_CAMERA_TRACE=1 scripts/build-camera.sh
+      - uses: actions/upload-artifact@v7
+        with:
+          name: Mate-Camera-Provider
+          path: build/camera/ISP.mediacapture
+          if-no-files-found: error
+
   hygiene:
     runs-on: ubuntu-24.04
     timeout-minutes: 5
@@ -101,6 +145,10 @@ jobs:
           build/scalertest
 
   apk:
+    needs: [camera-kept, camera-provider]
+    if: >-
+      !cancelled() && needs.camera-kept.result == 'success'
+      && (needs.camera-provider.result == 'success' || needs.camera-provider.result == 'skipped')
     runs-on: ubuntu-24.04
     timeout-minutes: 35
     outputs:
@@ -164,6 +212,21 @@ jobs:
           curl --fail --location --retry 3 \
             "$UPSTREAM_URL" \
             -o build/upstream-runtime.apk
+      - uses: actions/cache/restore@v6
+        id: camera-cache
+        with:
+          path: build/camera/ISP.mediacapture
+          key: ${{ needs.camera-kept.outputs.key }}
+      - uses: actions/download-artifact@v8
+        if: steps.camera-cache.outputs.cache-hit != 'true'
+        with:
+          name: Mate-Camera-Provider
+          path: build/camera
+      - uses: actions/cache/save@v6
+        if: github.event_name != 'pull_request' && steps.camera-cache.outputs.cache-hit != 'true'
+        with:
+          path: build/camera/ISP.mediacapture
+          key: ${{ needs.camera-kept.outputs.key }}
       - name: Build Mate Panel
         env:
           MATE_PANEL_RUNTIME_APK: build/upstream-runtime.apk
@@ -181,6 +244,7 @@ jobs:
             grep -Fx "lib/arm64-v8a/$file" build/mate-panel-apk/contents.txt
           done
           grep -Fx "assets/gpu/reims-graphics.bundle/reims-graphics" build/mate-panel-apk/contents.txt
+          unzip -p "$APK" assets/camera/ISP.mediacapture | cmp - build/camera/ISP.mediacapture
           CP="build/mate-panel-apk/classes:$ANDROID_HOME/platforms/android-37.0/android.jar"
           mkdir -p build/mate-panel-tests
           javac --release 8 -Xlint:-options -cp "$CP" -d build/mate-panel-tests \

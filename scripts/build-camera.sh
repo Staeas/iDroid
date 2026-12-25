@@ -4,8 +4,11 @@ set -eu
 cd "$(dirname "$0")/.."
 out=build/camera/ISP.mediacapture
 mkdir -p build/camera
+trace_flag=
+[ "${IDROID_CAMERA_TRACE:-0}" = 1 ] && trace_flag=-DIDROID_CAMERA_TRACE
 # cameracaptured loads Core Media, CMCapture and CMCaptureDevice before the ISP factory.
 xcrun --sdk iphoneos clang -arch arm64e -miphoneos-version-min=16.0 -O2 \
+    ${trace_flag} \
     -dynamiclib -Wl,-not_for_dyld_shared_cache -fno-objc-arc -fno-objc-msgsend-selector-stubs -framework Foundation -framework CoreMedia -framework CoreVideo \
     -framework Accelerate -framework CoreFoundation -framework VideoToolbox -Wl,-U,_BWCMSampleBufferCreateCopyWithNewPixelBuffer \
     -Wl,-U,_CMBaseObjectGetDerivedStorage,-U,_CMDerivedObjectCreate \
