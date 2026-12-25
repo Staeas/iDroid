@@ -361,6 +361,13 @@ final class GuestFiles {
                 p.destroyForcibly();
                 Log.w(TAG, "Camera preparation timed out");
             } else if (p.exitValue() != 0) Log.w(TAG, "Camera preparation failed (files/fwprep-camera.log)");
+            else if (CameraLink.mateRearLensesSupported() && lenses != null) {
+                org.json.JSONObject back = lenses.optJSONObject("Back Camera");
+                if (back != null)
+                    c.getSharedPreferences("panel", Context.MODE_PRIVATE).edit()
+                            .putString(CameraLink.MATE_ACTIVE_REAR_ID, back.optString("androidId", "0"))
+                            .apply();
+            }
         } catch (IOException | SecurityException e) {
             Log.w(TAG, "Cannot prepare camera", e);
         } catch (InterruptedException e) {

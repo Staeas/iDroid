@@ -260,6 +260,13 @@
     <string name="camera_permission_off">请在 Android 的 iDroid 应用设置中允许使用相机。</string>
     <string name="camera_wide">优先使用超广角</string>
     <string name="camera_wide_detail">下次打开 iPhone 后置相机时使用最广视角。iOS 中的变焦标签保持不变。</string>
+    <string name="mate_camera_lens">后置镜头</string>
+    <string name="mate_camera_lens_search">选择 Mate 40 Pro+ 的实体镜头，供 iPhone 后置相机使用。</string>
+    <string name="mate_camera_lens_detail">当前：%1$s。重新启动 iOS 后生效；iOS 中的变焦标签保持不变。</string>
+    <string name="mate_camera_main">主摄（华为图像处理）</string>
+    <string name="mate_camera_ultra">超广角镜头</string>
+    <string name="mate_camera_tele">长焦镜头</string>
+    <string name="mate_camera_periscope">潜望式长焦镜头</string>
     <string name="settings_pip">画中画</string>
     <string name="settings_pip_on">返回安卓桌面时，在小窗中显示 %1$s</string>
     <string name="stop_on_remove">划掉任务时关闭 iOS</string>

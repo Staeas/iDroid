@@ -864,6 +864,7 @@ public final class SettingsActivity extends Activity {
         else if (titleRes == R.string.clip_title) summaryRes = R.string.clip_detail;
         else if (titleRes == R.string.net_check) summaryRes = R.string.net_check_detail;
         else if (titleRes == R.string.settings_camera) summaryRes = R.string.settings_camera_detail;
+        else if (titleRes == R.string.mate_camera_lens) summaryRes = R.string.mate_camera_lens_search;
         else if (titleRes == R.string.camera_wide) summaryRes = R.string.camera_wide_detail;
         else if (titleRes == R.string.settings_beta) summaryRes = R.string.settings_beta_detail;
         else if (titleRes == R.string.settings_performance) summaryRes = R.string.settings_performance_detail;
@@ -1223,6 +1224,10 @@ public final class SettingsActivity extends Activity {
                 indexSetting(R.string.settings_camera,
                         "camera gpu permission 相机 摄像头 权限", Page.HARDWARE,
                         R.drawable.ic_ui_home_hardware, blue);
+                if (CameraLink.mateRearLensesSupported())
+                    indexSetting(R.string.mate_camera_lens,
+                            "camera optical ultra wide telephoto periscope lens 镜头 焦段 超广角 长焦 潜望", Page.HARDWARE,
+                            R.drawable.ic_ui_home_hardware, blue);
                 android.content.SharedPreferences prefs = getSharedPreferences("panel", MODE_PRIVATE);
                 if (prefs.getBoolean(CameraLink.HAS_WIDE, false)) {
                     indexSetting(R.string.camera_wide,
@@ -1799,6 +1804,12 @@ public final class SettingsActivity extends Activity {
             ui.switchRow(g, getString(R.string.settings_camera), getString(R.string.settings_camera_detail),
                     prefs.getBoolean(CameraLink.ENABLED, true),
                     (button, checked) -> prefs.edit().putBoolean(CameraLink.ENABLED, checked).apply());
+            if (CameraLink.mateRearLensesSupported()) {
+                int choice = Math.max(0, Math.min(3, prefs.getInt(CameraLink.MATE_REAR_LENS, 0)));
+                row(g, getString(R.string.mate_camera_lens),
+                        getString(R.string.mate_camera_lens_detail, getString(mateCameraLensLabels()[choice])),
+                        v -> chooseMateCameraLens(prefs));
+            }
             if (prefs.getBoolean(CameraLink.HAS_WIDE, false))
                 ui.switchRow(g, getString(R.string.camera_wide), getString(R.string.camera_wide_detail),
                         prefs.getBoolean(CameraLink.PREFER_WIDE, false),
@@ -2075,6 +2086,22 @@ public final class SettingsActivity extends Activity {
         for (int i = 0; i < modes.length; i++) labels[i] = getString(modes[i].label);
         ui.choose(getString(R.string.settings_refresh), labels, current.ordinal(), which -> {
             modes[which].save(this);
+            render();
+        });
+    }
+
+    private static int[] mateCameraLensLabels() {
+        return new int[]{R.string.mate_camera_main, R.string.mate_camera_ultra,
+                R.string.mate_camera_tele, R.string.mate_camera_periscope};
+    }
+
+    private void chooseMateCameraLens(android.content.SharedPreferences prefs) {
+        int[] names = mateCameraLensLabels();
+        String[] labels = new String[names.length];
+        for (int i = 0; i < names.length; i++) labels[i] = getString(names[i]);
+        int checked = Math.max(0, Math.min(labels.length - 1, prefs.getInt(CameraLink.MATE_REAR_LENS, 0)));
+        ui.choose(getString(R.string.mate_camera_lens), labels, checked, which -> {
+            prefs.edit().putInt(CameraLink.MATE_REAR_LENS, which).apply();
             render();
         });
     }

@@ -45,6 +45,8 @@ final class CameraLink implements Closeable {
     static final String ENABLED = "iphone_camera_enabled";
     static final String HAS_WIDE = "camera_has_ultra_wide";
     static final String PREFER_WIDE = "iphone_prefer_ultra_wide";
+    static final String MATE_REAR_LENS = "mate_rear_lens";
+    static final String MATE_ACTIVE_REAR_ID = "mate_active_rear_camera_id";
     static final int REQUEST = 71;
     private final Activity activity;
     private final HandlerThread thread = new HandlerThread("camera-frames");
@@ -339,11 +341,25 @@ final class CameraLink implements Closeable {
     }
 
     private static boolean mateRearCamera(CameraCharacteristics info) {
-        return Device.isMate40ProPlus() &&
-               "HUAWEI/NOP-AN00/HWNOP:12/HUAWEINOP-AN00/103.0.0.163C00:user/release-keys"
-                       .equals(Build.FINGERPRINT) &&
+        return mateRearLensesSupported() &&
                Integer.valueOf(CameraCharacteristics.LENS_FACING_BACK)
                        .equals(info.get(CameraCharacteristics.LENS_FACING));
+    }
+
+    static boolean mateRearLensesSupported() {
+        return Device.isMate40ProPlus() &&
+               "HUAWEI/NOP-AN00/HWNOP:12/HUAWEINOP-AN00/103.0.0.163C00:user/release-keys"
+                       .equals(Build.FINGERPRINT);
+    }
+
+    /** Camera2 IDs measured on this exact firmware. The logical main keeps Huawei processing. */
+    private static String mateRearId(int choice) {
+        switch (choice) {
+            case 1: return "4"; // ultra wide
+            case 2: return "6"; // short telephoto
+            case 3: return "7"; // periscope telephoto
+            default: return null; // logical rear camera 0
+        }
     }
 
     static Size selectSmallestSize(Size[] sizes, int maxLongSide, int maxShortSide) {
@@ -413,7 +429,8 @@ final class CameraLink implements Closeable {
     private static CameraSelection<Source> sources(Context context, CameraManager manager,
             Request request, String fixedId) throws CameraAccessException {
         CameraSelection<Source> cameras = new CameraSelection<>(request);
-        for (String id : manager.getCameraIdList()) {
+        String[] available = manager.getCameraIdList();
+        for (String id : available) {
             // A resumed connection cannot renegotiate sizes if a preference changed while away.
             if (fixedId != null && !fixedId.equals(id)) continue;
             CameraCharacteristics info;
@@ -437,6 +454,34 @@ final class CameraLink implements Closeable {
             cameras.add(new Source(id, info, sizes, still, zoom), front, zoom != null);
             if (cameras.complete()) break;
         }
+        // Keep iOS's proven Back Camera profile and stream port. On this Mate firmware,
+        // Camera2 exposes each rear sensor by ID even though it omits physical
+        // sensors from getCameraIdList(). Change only the Android source and the
+        // existing Back Camera's fwprep metadata.
+        // A resumed guest connection must retain the ID and sizes it was first sent.
+        if (mateRearLensesSupported() && request != Request.FRONT && request != Request.WIDE) {
+            android.content.SharedPreferences prefs = context.getSharedPreferences("panel", Context.MODE_PRIVATE);
+            String selected = request == Request.INVENTORY
+                    ? mateRearId(prefs.getInt(MATE_REAR_LENS, 0))
+                    : prefs.getString(MATE_ACTIVE_REAR_ID, null);
+            if (!"4".equals(selected) && !"6".equals(selected) && !"7".equals(selected))
+                selected = null;
+            if (selected != null && (fixedId == null || selected.equals(fixedId))) {
+                try {
+                    CameraCharacteristics info = manager.getCameraCharacteristics(selected);
+                    if (mateRearCamera(info)) {
+                        Size[] sizes = yuvSizes(info);
+                        if (sizes != null) {
+                            Size still = stillSize(context, info, sizes);
+                            if (still != null)
+                                cameras.back = new Source(selected, info, sizes, still, null);
+                        }
+                    }
+                } catch (CameraAccessException | IllegalArgumentException e) {
+                    Log.w("iDroidCamera", "Selected rear lens is unavailable: " + selected, e);
+                }
+            }
+        }
         return cameras;
     }
 
@@ -450,7 +495,13 @@ final class CameraLink implements Closeable {
         if (manager == null) return lenses;
         CameraSelection<Source> cameras = sources(context, manager, Request.INVENTORY, null);
         if (cameras.front != null) lenses.put("Front Camera", lens(cameras.front));
-        if (cameras.back != null) lenses.put("Back Camera", lens(cameras.back));
+        if (cameras.back != null) {
+            JSONObject back = lens(cameras.back);
+            // fwprep ignores this host-only field. Save it alongside the profile so
+            // the live stream uses the lens whose dimensions were prepared at boot.
+            if (mateRearLensesSupported()) back.put("androidId", cameras.back.id);
+            lenses.put("Back Camera", back);
+        }
         if (!noUltraWide && cameras.wide != null) {
             CameraCharacteristics info = cameras.wide.info;
             Size still = cameras.wide.still;

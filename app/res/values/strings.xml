@@ -262,6 +262,13 @@
     <string name="camera_permission_off">Allow camera access in iDroid’s Android app settings.</string>
     <string name="camera_wide">Prefer ultra wide</string>
     <string name="camera_wide_detail">Use the widest view when the iPhone rear camera next opens. The zoom labels in iOS stay the same.</string>
+    <string name="mate_camera_lens">Rear camera lens</string>
+    <string name="mate_camera_lens_search">Choose the Mate 40 Pro+ optical lens used by the iPhone rear camera.</string>
+    <string name="mate_camera_lens_detail">%1$s. Takes effect after restarting iOS; the iOS zoom label stays the same.</string>
+    <string name="mate_camera_main">Main camera (Huawei processing)</string>
+    <string name="mate_camera_ultra">Ultra wide camera</string>
+    <string name="mate_camera_tele">Telephoto camera</string>
+    <string name="mate_camera_periscope">Periscope telephoto camera</string>
     <string name="settings_pip">Picture-in-picture</string>
     <string name="settings_pip_on">Show the %1$s in a small window when you go Home on Android</string>
     <string name="stop_on_remove">Shut down iOS on swipe</string>

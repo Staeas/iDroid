@@ -228,6 +228,13 @@
     <string name="camera_permission_off">請在 Android 的 iDroid 應用程式設定中允許使用相機。</string>
     <string name="camera_wide">優先使用超廣角</string>
     <string name="camera_wide_detail">下次開啟 iPhone 後置相機時使用最廣視角。iOS 中的變焦標籤維持不變。</string>
+    <string name="mate_camera_lens">後置鏡頭</string>
+    <string name="mate_camera_lens_search">選擇 Mate 40 Pro+ 的實體鏡頭，供 iPhone 後置相機使用。</string>
+    <string name="mate_camera_lens_detail">目前：%1$s。重新啟動 iOS 後生效；iOS 中的變焦標籤維持不變。</string>
+    <string name="mate_camera_main">主鏡頭（華為影像處理）</string>
+    <string name="mate_camera_ultra">超廣角鏡頭</string>
+    <string name="mate_camera_tele">長焦鏡頭</string>
+    <string name="mate_camera_periscope">潛望式長焦鏡頭</string>
     <string name="settings_pip">畫中畫</string>
     <string name="settings_pip_on">返回安卓桌面時，在小窗中顯示 %1$s</string>
     <string name="stop_on_remove">移除工作時關閉 iOS</string>
