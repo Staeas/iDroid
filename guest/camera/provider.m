@@ -13,7 +13,6 @@
 #include <poll.h>
 #include <pthread.h>
 #include <stdio.h>
-#include <string.h>
 #include <sys/socket.h>
 #include <time.h>
 #include <unistd.h>
@@ -77,56 +76,6 @@ struct StreamState {
   pthread_t pumpThread;
   bool hasPumpThread;
 };
-
-#ifdef IDROID_CAMERA_TRACE
-// Diagnostic build only: record the keys the running firmware actually reads and
-// writes. Keep values only for numeric zoom-related writes; no frames or photos.
-static pthread_mutex_t traceLock = PTHREAD_MUTEX_INITIALIZER;
-static char traceKeys[128][96];
-static unsigned traceKeyCount, traceZoomCount;
-static const char *tracePath = "/tmp/idroid-camera-properties.log";
-
-static void trace_property(char operation, CFStringRef key, CFTypeRef value) {
-  char name[96];
-  if (!key || !CFStringGetCString(key, name, sizeof(name), kCFStringEncodingUTF8))
-    return;
-  bool zoom = CFStringFind(key, CFSTR("zoom"), kCFCompareCaseInsensitive).location != kCFNotFound ||
-              CFStringFind(key, CFSTR("crop"), kCFCompareCaseInsensitive).location != kCFNotFound ||
-              CFStringFind(key, CFSTR("scale"), kCFCompareCaseInsensitive).location != kCFNotFound;
-  bool numeric = value && CFGetTypeID(value) == CFNumberGetTypeID();
-  pthread_mutex_lock(&traceLock);
-  bool first = true;
-  for (unsigned i = 0; i < traceKeyCount; ++i)
-    if (traceKeys[i][0] == operation && !strcmp(traceKeys[i] + 1, name)) {
-      first = false;
-      break;
-    }
-  bool newKey = first && traceKeyCount < 128;
-  if (newKey) {
-    traceKeys[traceKeyCount][0] = operation;
-    snprintf(traceKeys[traceKeyCount++] + 1, 95, "%s", name);
-  }
-  bool zoomChange = operation == 'S' && zoom && numeric && traceZoomCount < 256;
-  if (newKey || zoomChange) {
-    char line[160];
-    int length;
-    if (numeric) {
-      double number = 0;
-      CFNumberGetValue((CFNumberRef)value, kCFNumberDoubleType, &number);
-      length = snprintf(line, sizeof(line), "%c %s %.5f\n", operation, name, number);
-    } else {
-      length = snprintf(line, sizeof(line), "%c %s\n", operation, name);
-    }
-    int fd = open(tracePath, O_WRONLY | O_CREAT | O_APPEND | O_CLOEXEC, 0600);
-    if (fd >= 0) {
-      if (length > 0 && length < (int)sizeof(line)) (void)write(fd, line, length);
-      close(fd);
-      if (zoomChange) traceZoomCount++;
-    }
-  }
-  pthread_mutex_unlock(&traceLock);
-}
-#endif
 
 static uint64_t torch_now_ns(void) {
   struct timespec ts;
@@ -347,9 +296,6 @@ static int torch_set_level(struct StreamState *state, CFTypeRef v) {
 
 static int stream_copy(CFTypeRef o, CFStringRef k, CFAllocatorRef a,
                        CFTypeRef *out) {
-#ifdef IDROID_CAMERA_TRACE
-  trace_property('C', k, NULL);
-#endif
   (void)a;
   *out = NULL;
   struct StreamState *state = CMBaseObjectGetDerivedStorage(o);
@@ -438,9 +384,6 @@ static int stream_copy(CFTypeRef o, CFStringRef k, CFAllocatorRef a,
   return *out ? 0 : -12784;
 }
 static int set(CFTypeRef o, CFStringRef k, CFTypeRef v) {
-#ifdef IDROID_CAMERA_TRACE
-  trace_property('S', k, v);
-#endif
   if (CFEqual(k, CFSTR("FormatIndex")))
     return [(NSNumber *)v intValue] == 0 ? 0 : -12784;
   struct StreamState *state = CMBaseObjectGetDerivedStorage(o);
@@ -898,9 +841,5 @@ int ISPCaptureDeviceCreate(CFAllocatorRef alloc, CFTypeRef deviceID,
 }
 
 __attribute__((constructor)) static void registerCameraEncoder(void) {
-#ifdef IDROID_CAMERA_TRACE
-  int fd = open(tracePath, O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, 0600);
-  if (fd >= 0) close(fd);
-#endif
   registerVideoEncoder(kCMVideoCodecType_H264, nil);
 }
