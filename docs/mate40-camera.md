@@ -34,5 +34,19 @@ reporting a newer iPhone model does not provide a matching capture profile or
 replace the installed iPhone14,7 firmware. The iPhone 16 Pro Max itself has
 three rear physical cameras ([Apple specifications](https://support.apple.com/en-us/121032)).
 
-The diagnostic provider and its macOS build job were removed after the test;
-the working manual lens selection remains the supported path.
+The ISP-property diagnostic was removed after that test. The next diagnostic
+observes the preview sink above the ISP boundary: it inventories loaded BW
+zoom/crop interfaces and samples numeric crop/zoom attachments without replacing
+any controls. `guest/camera/zoom-trace.m` writes at most 512 lines and 120 samples
+(no more than two samples per second) to
+`/var/mobile/Media/mate-camera-zoom.log`. It records no image data. After installing,
+open Camera and exercise the zoom dial during the first minute of preview; the
+trace can then be read with `adb shell run-as dev.staeas.matepanel cat
+files/root/private/var/mobile/Media/mate-camera-zoom.log`.
+
+The owner's 34.57-second screen recording `test0.mp4` shows the stock zoom dial
+changing the viewfinder at 1x, 2x, 3.5x and 5x. The recording is about 7 fps;
+its cadence cannot establish the camera preview's frame rate or prove physical
+lens switching. The recording is user material and must not be committed.
+The working manual lens selection remains the supported path until a control
+handoff has been observed and tested.

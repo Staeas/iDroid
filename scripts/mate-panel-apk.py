@@ -36,6 +36,8 @@ def prepare(runtime, output):
     native_inputs = [
         "app/jni", "guest", "gpu", "tools/display-relay.c",
         "scripts/build-*.sh", "scripts/gpu-sources.sh",
+        ":(exclude)guest/camera",
+        ":(exclude)scripts/build-camera.sh",
         ":(exclude)gpu/README.md", ":(exclude)gpu/perf",
         ":(exclude)gpu/patches/metal2vulkan",
         ":(exclude)scripts/build-apk.sh", ":(exclude)scripts/build.sh",
@@ -74,6 +76,7 @@ def prepare(runtime, output):
 def add_runtime(runtime, output):
     verified_runtime(runtime)
     replacements = {
+        "assets/camera/ISP.mediacapture": Path("build/camera/ISP.mediacapture"),
         "lib/arm64-v8a/libikernel.so": Path("build/android/ikernel"),
         "lib/arm64-v8a/libfwprep.so": Path("build/android/fwprep"),
         "lib/arm64-v8a/libreims_vgpu.so": output / "libreims_vgpu.so",

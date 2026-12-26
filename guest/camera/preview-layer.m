@@ -115,8 +115,10 @@ static bool convertPreview(CVPixelBufferRef source, CVPixelBufferRef image) {
 
 static void (*renderSample)(id, SEL, CMSampleBufferRef, id);
 static char converterKey;
+extern void IDroidCameraTraceSample(CMSampleBufferRef sample);
 
 static void renderPreview(id sink, SEL selector, CMSampleBufferRef sample, id input) {
+  IDroidCameraTraceSample(sample);
   CMSampleBufferRef copy = NULL;
   if (sample) {
     CVPixelBufferRef source = CMSampleBufferGetImageBuffer(sample);
