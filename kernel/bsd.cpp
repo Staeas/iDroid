@@ -3571,12 +3571,17 @@ Sys bsd(Ctx& c, int n, const uint64_t* a) {
         }
       }
       // MADV_FREE (5), MADV_FREE_REUSABLE (7): the contents are not needed any more (how
-      // malloc gives freed pages back). Linux's MADV_FREE is the same promise: the pages
-      // are dropped when memory is short, and a write before that keeps them. It takes
-      // private anonymous memory only, which is the only kind this is safe for.
+      // malloc gives freed pages back). Linux's MADV_FREE can leave these pages resident
+      // until reclaim runs. WebKit's bmalloc uses FREE_REUSABLE to decommit ranges, and
+      // several WebContent processes can exhaust a small Android host before reclaim
+      // catches up. DONTNEED releases reusable pages immediately; the allocator must
+      // tolerate their contents being discarded before FREE_REUSE (8). Keep plain FREE
+      // lazy, as its caller may write to and reuse a page before the host reclaims it.
       if ((a[2] == 5 || a[2] == 7) && a[1] && vm::range_in_guest(a[0], a[1])) {
         uint64_t plo = (a[0] + 4095) & ~4095ull, phi = (a[0] + a[1]) & ~4095ull;
-        if (plo < phi) madvise(reinterpret_cast<void*>(plo), phi - plo, 8 /*MADV_FREE*/);
+        if (plo < phi)
+          madvise(reinterpret_cast<void*>(plo), phi - plo,
+                  a[2] == 7 ? MADV_DONTNEED : MADV_FREE);
       }
       return Sys::ok();
     }
