@@ -1846,16 +1846,19 @@ int shed_budget(long total_kb, long avail_kb, long swap_total_kb, long swap_free
   const long pct = avail_kb * 100 / total_kb;
   const ShedLevels levels = shed_levels(total_kb);
   if (pct < levels.severe_pct) return 16;
-  if (pct < levels.ondemand_pct) return 8;
-  if (pct >= 35 || early_appex <= 16) return 0;
+  // An 8 GB host can lose a foreground app while WebKit allocates its first page:
+  // the many idle widget/poster processes need to go before Android reaches LMK.
+  const bool small_host = total_kb <= 9L * 1024 * 1024;
+  if (pct < levels.ondemand_pct) return small_host ? 16 : 8;
+  if (pct >= 35 || early_appex <= (small_host ? 8 : 16)) return 0;
 
-  // Above the low-memory threshold, shed only the excess. With 17 live
-  // extensions and high swap use, one brings the count back to 16. A full
-  // batch would give chronod up to seven more extensions to restart.
+  // Above the low-memory threshold, shed only the excess. A small host keeps
+  // up to eight idle extensions; larger hosts keep 16 or 32 depending on swap.
+  // Bound each tick so chronod need not restart a whole batch at once.
   const long used = swap_total_kb > swap_free_kb && swap_free_kb >= 0
                         ? swap_total_kb - swap_free_kb : 0;
-  const int limit = used * 100 / total_kb >= 25 ? 16 : 32;
-  return std::clamp(early_appex - limit, 0, 8);
+  const int limit = small_host ? 8 : used * 100 / total_kb >= 25 ? 16 : 32;
+  return std::clamp(early_appex - limit, 0, small_host ? 16 : 8);
 }
 
 uint64_t ShedHistory::hash(const char* path) {

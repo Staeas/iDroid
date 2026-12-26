@@ -578,7 +578,11 @@ int main() {
   check_budget(16000000, 1600000, 0, 0, 0, 8);
   check_budget(16000000, 960000, 0, 0, 0, 8);  // exactly 6%
   check_budget(16000000, 959999, 0, 0, 0, 16);
-  check_budget(7594836, 1139225, 0, 0, 0, 8);  // 15% on an 8 GB host is below the 1.2 GB floor
+  check_budget(7594836, 1139225, 0, 0, 0, 16);  // 15% on an 8 GB host is below the 1.2 GB floor
+  check_budget(7594836, 2278450, 0, 0, 8, 0);   // 30%: keep eight idle extensions
+  check_budget(7594836, 2278450, 0, 0, 9, 1);
+  check_budget(7594836, 2278450, 0, 0, 32, 16); // catch up with a large widget burst
+  check_budget(7594836, 2658193, 0, 0, 32, 0);  // 35%: no early shedding
   check_budget(15447572, 2317135, 0, 0, 0, 0);
   check_budget(16000000, 3520000, 16000000, 12000001, 17, 0);  // one KiB below 25% swap used
   check_budget(16000000, 3520000, 16000000, 12000000, 17, 1);
