@@ -97,6 +97,16 @@ explicit initial-zoom change; the optics correction alone was not a verified
 fix. Check a fresh ordinary Photo launch and subsequent zoom interaction on
 the owner's phone before declaring the behavior fixed.
 
+The owner's `095b6dd4` test still opened ordinary Photo at 2x, with manual zoom
+working. Read-only inspection confirmed `phone-12` and the constant-return
+getter were installed, and main optics reported 6.67 mm. Thus installation
+and optics were not the missing step. Version `phone-13` moves the default
+override to the two `CAMViewfinderViewController` default graph-zoom entry
+points (with and without capture orientation), returning source zoom 1 after
+the display-to-source conversion layer. The earlier display getter is retained
+for incremental patch compatibility. This remains pending a fresh-launch
+device test, including an explicit manual zoom afterwards.
+
 Further read-only interface analysis on the owner's installed firmware found
 `BWFigVideoCaptureStream.isCMIOZoomFactorSupported`, `setCmioZoomFactor:` and
 `cmioZoomFactor`. The support check looks for **CMIOVideoZoomFactor** in the

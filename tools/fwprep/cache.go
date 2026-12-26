@@ -291,10 +291,20 @@ var codePatches = []codePatch{
 	// use the firmware's existing initial-zoom override with a display factor of 1.
 	// This getter is consulted at the end of defaultZoomFactorForMode:..., after
 	// its device/mode defaults. It does not handle subsequent dial/pinch changes.
-	// Returning 1 avoids a fixed 2x start without altering the zoom range or the
-	// live capture graph. The original eight bytes must match the verified getter.
+	// This is a display factor; CameraUI still converts it to a source factor.
+	// The viewfinder default overrides below resolve that later boundary as well.
+	// The original eight bytes must match the verified getter.
 	{addr: 0x1BF2484C4, phone: true, sum: "88e085c60cb722a64636663adb8f419b6a256583821ddb5f5ecfd642ae03a8f2",
 		words: []uint32{0x1E6E1000, 0xD65F03C0}}, // fmov d0, #1.0; ret (new implementation)
+	// CameraUI (24B156), CAMViewfinderViewController's two default-zoom entry
+	// points (with/without captureOrientation): return the actual source factor 1,
+	// after the capabilities/preferences layer that can convert display 1 to 2.
+	// These are defaults for graph configuration, not the live dial/pinch setters.
+	// A clean-room leaf returning a double replaces each entry; no guest code is copied.
+	{addr: 0x1BF33988C, phone: true, sum: "0e516e4850547525bcb430748e4e7e98a8b491ccaaa6c696a1350515f42f6ed3",
+		words: []uint32{0x1E6E1000, 0xD65F03C0}},
+	{addr: 0x1BF33ACB0, phone: true, sum: "0e516e4850547525bcb430748e4e7e98a8b491ccaaa6c696a1350515f42f6ed3",
+		words: []uint32{0x1E6E1000, 0xD65F03C0}},
 	// AirPlaySupport (24B156): AirPlay's real-time audio connection always registers with
 	// rtPTPClockServer, which makes a CM8021ASClock on its first client. That needs the
 	// kernel's IOTimeSync gPTP services, which ikernel does not have, so audio to a HomePod
@@ -1427,7 +1437,7 @@ func patchCache(dir string) error {
 // each version of the list (a patch already made is left). The Data volume is not touched.
 const (
 	watchCachePatchVersion = "2\n"       // 1: the empty face gallery; 2: appsRestoreFile
-	phoneCachePatchVersion = "phone-12\n" // 1: display gamut; 2: display query retry budget (also iPad); 3: ChronoServices PNG icons; 4: snapshots' gamut; 5: also iPad; 6: SpringBoard snapshot; 7: App Library search; 8: Clock and Calendar bases; 9: skip cameracaptured ISP shader prewarm; 10: AirPlay real-time PTP clock on host time; 11: HEVC streams past the rate control that needs Apple's encoder; 12: CameraUI starts at 1x
+	phoneCachePatchVersion = "phone-13\n" // 1: display gamut; 2: display query retry budget (also iPad); 3: ChronoServices PNG icons; 4: snapshots' gamut; 5: also iPad; 6: SpringBoard snapshot; 7: App Library search; 8: Clock and Calendar bases; 9: skip cameracaptured ISP shader prewarm; 10: AirPlay real-time PTP clock on host time; 11: HEVC streams past the rate control that needs Apple's encoder; 12: CameraUI initial display factor; 13: viewfinder default source zoom
 )
 
 func refreshCachePatches(root string) error {
