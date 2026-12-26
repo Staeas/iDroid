@@ -21,12 +21,6 @@ static bool attempted;
 static unsigned lines, samples;
 static double lastTime;
 static double requestedSourceZoom, appliedSourceZoom;
-static unsigned sourceControlCalls[3]; // supported-property queries, reads, writes
-
-void IDroidCameraTraceSourceControl(unsigned operation) {
-  if (operation < 3)
-    __atomic_fetch_add(&sourceControlCalls[operation], 1, __ATOMIC_RELAXED);
-}
 
 // Observation only: do not make the capture thread wait for logging.
 void IDroidCameraTraceSourceZoom(double requested, double applied) {
@@ -160,11 +154,6 @@ void IDroidCameraTraceSample(CMSampleBufferRef sample) {
       ++samples;
       observeZoom(sample, samples);
       fprintf(logFile, "source requested %.6f applied %.6f\n", requestedSourceZoom, appliedSourceZoom);
-      ++lines;
-      fprintf(logFile, "source controls support=%u read=%u write=%u\n",
-              __atomic_load_n(&sourceControlCalls[0], __ATOMIC_RELAXED),
-              __atomic_load_n(&sourceControlCalls[1], __ATOMIC_RELAXED),
-              __atomic_load_n(&sourceControlCalls[2], __ATOMIC_RELAXED));
       ++lines;
       CVPixelBufferRef image = CMSampleBufferGetImageBuffer(sample);
       fprintf(logFile, "sample %u pts %.6f image %zu %zu\n", samples,

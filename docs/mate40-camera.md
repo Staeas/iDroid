@@ -163,9 +163,12 @@ iOS's own control/layout animations continue as before.
 The owner tested `259142fd`: startup and manual zoom work, and saved photos and
 video match preview. The trace nevertheless kept source zoom at 1 for all 120
 samples while UI/total zoom reached 3. This does **not** validate native source
-control: the observed UI path still bypasses it. The next build adds bounded
-supported-property/read/write counters to distinguish capability discovery from
-actual use. Physical routing remains disabled until that control path is proven.
+control: the observed UI path still bypasses it. Supported-property/read/write
+counters were prepared to distinguish discovery from actual use, but deferred
+after the Intel macOS build remained queued without a runner. The display/Photos
+repair build keeps the exact provider sources tested on `259142fd`, whose matching
+cached component is available. Existing UI/total/source observations remain.
+Physical routing remains disabled until that control path is proven.
 
 The same test removed the host rotation animation but exposed residual label
 flicker and black application content after turns. The phone guest now keeps the
