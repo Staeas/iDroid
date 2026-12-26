@@ -43,6 +43,7 @@ on:
       - 'tests/android/**'
       - 'tests/host/jpegtest.cpp'
       - 'tests/host/scalertest.cpp'
+      - 'tests/host/camerasourcezoomtest.c'
   push:
     branches: [main]
     paths:
@@ -61,6 +62,7 @@ on:
       - 'tests/android/**'
       - 'tests/host/jpegtest.cpp'
       - 'tests/host/scalertest.cpp'
+      - 'tests/host/camerasourcezoomtest.c'
 
 permissions:
   contents: read
@@ -251,6 +253,8 @@ jobs:
         run: scripts/build-apk.sh
       - name: Verify package and run Android tests
         run: |
+          cc -std=c11 -O2 -Wall -Wextra -Werror tests/host/camerasourcezoomtest.c -lm -o build/camerasourcezoomtest
+          build/camerasourcezoomtest
           APK=build/mate-panel-apk/Mate-Panel.apk
           BT="$ANDROID_HOME/build-tools/$(ls "$ANDROID_HOME/build-tools" | sort -V | tail -1)"
           "$BT/apksigner" verify "$APK"

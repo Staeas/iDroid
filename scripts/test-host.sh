@@ -20,6 +20,7 @@ PREBUILT_TESTS="
   credtest
   deviceidtest
   displaygeometrytest
+  camerasourcezoomtest
   displayreleasetest
   gpuperftest
   iokittest
@@ -304,6 +305,8 @@ if [ -x "$CXX" ]; then
   spawn "$(dirname "$CXX")/clang" --target=aarch64-linux-android33 -std=gnu11 -O2 -static \
     -ffunction-sections -fdata-sections -Wl,--gc-sections \
     tests/host/displaygeometrytest.c -o build/host/displaygeometrytest
+  spawn "$(dirname "$CXX")/clang" --target=aarch64-linux-android33 -std=c11 -O2 -static \
+    tests/host/camerasourcezoomtest.c -lm -o build/host/camerasourcezoomtest
   spawn "$(dirname "$CXX")/clang" --target=aarch64-linux-android33 -std=gnu11 -O2 -static \
     -ffunction-sections -fdata-sections -Wl,--gc-sections,--wrap=pthread_create \
     tests/host/displayreleasetest.c -o build/host/displayreleasetest

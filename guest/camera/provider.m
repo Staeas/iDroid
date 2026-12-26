@@ -19,8 +19,10 @@
 
 #include "base.h"
 #include "encoder.h"
+#include "source-zoom.h"
 
 extern bool cameraEncoderStarting(void);
+extern void IDroidCameraTraceSourceZoom(double requested, double applied);
 
 #define TORCH_DEVICE "/dev/idroid-torch"
 #define TORCH_REQUEST_MAGIC 0x52544449u /* 'IDTR' */
@@ -58,6 +60,9 @@ struct StreamState {
   bool outputsChanged;
   int width, height;
   bool front;
+  double requestedSourceZoom, appliedSourceZoom; /* stream lock; CMIOVideoZoomFactor */
+  double stillSourceZoom[16]; /* shutter order; a delayed still keeps its requested field of view */
+  unsigned stillZoomHead, stillZoomCount;
   /* The kernel device the stream opens (its byte to the app: 5 back, 6 ultra wide, 7 front),
      the Fig port type and the profile's uniqueName (fwprep's iDroidStream, iDroidPortType). */
   const char *device;
@@ -294,11 +299,26 @@ static int torch_set_level(struct StreamState *state, CFTypeRef v) {
   return 0;
 }
 
+// CMIOVideoZoomFactor is the numeric source-zoom interface observed at the
+// BWFigVideoCaptureStream boundary on 24B156 (see docs/mate40-camera.md).
+// Start with the Back Camera port. Front/ultra-wide keep their existing path.
+static bool source_zoom_supported(struct StreamState *state) {
+  return !state->front && state->port && CFEqual(state->port, CFSTR("PortTypeBack"));
+}
+
 static int stream_copy(CFTypeRef o, CFStringRef k, CFAllocatorRef a,
                        CFTypeRef *out) {
   (void)a;
   *out = NULL;
   struct StreamState *state = CMBaseObjectGetDerivedStorage(o);
+  if (CFEqual(k, CFSTR("CMIOVideoZoomFactor"))) {
+    if (!source_zoom_supported(state)) return -12784;
+    pthread_mutex_lock(&state->lock);
+    double zoom = state->appliedSourceZoom;
+    pthread_mutex_unlock(&state->lock);
+    *out = CFRetain((CFTypeRef)@(zoom));
+    return 0;
+  }
   enum { minFrameRate = 15, maxFrameRate = 30 };
   NSDictionary *empty = [NSDictionary dictionary];
   NSDictionary *configuration =
@@ -348,6 +368,8 @@ static int stream_copy(CFTypeRef o, CFStringRef k, CFAllocatorRef a,
       props[@"TorchLevel"] = [NSDictionary dictionary];
     props[@"StillImageCaptureNow"] = [NSDictionary dictionary];
     props[@"SupportedFormatsArray"] = [NSDictionary dictionary];
+    if (source_zoom_supported(state))
+      props[@"CMIOVideoZoomFactor"] = [NSDictionary dictionary];
     *out = CFRetain((CFTypeRef)props);
     return 0;
   }
@@ -389,16 +411,31 @@ static int set(CFTypeRef o, CFStringRef k, CFTypeRef v) {
   struct StreamState *state = CMBaseObjectGetDerivedStorage(o);
   if (CFEqual(k, CFSTR("TorchLevel")))
     return torch_set_level(state, v);
+  if (CFEqual(k, CFSTR("CMIOVideoZoomFactor"))) {
+    if (!source_zoom_supported(state)) return -12784;
+    if (!v || CFGetTypeID(v) != CFNumberGetTypeID()) return -12780;
+    double zoom;
+    if (!CFNumberGetValue((CFNumberRef)v, kCFNumberDoubleType, &zoom) ||
+        !camera_source_zoom_valid(zoom)) return -12780;
+    pthread_mutex_lock(&state->lock);
+    state->requestedSourceZoom = zoom;
+    pthread_mutex_unlock(&state->lock);
+    return 0;
+  }
   if (CFEqual(k, CFSTR("StillImageCaptureNow"))) {
     int err = -12780;
     pthread_mutex_lock(&state->lock);
-    if (state->control && state->hasStillOutput) {
+    if (state->control && state->hasStillOutput && state->stillZoomCount < 16) {
       const uint8_t shutter = 1;
       ssize_t n;
       do {
         n = send(state->control - 1, &shutter, 1, MSG_DONTWAIT);
       } while (n < 0 && errno == EINTR);
-      if (n == 1) err = 0;
+      if (n == 1) {
+        unsigned tail = (state->stillZoomHead + state->stillZoomCount++) % 16;
+        state->stillSourceZoom[tail] = state->requestedSourceZoom;
+        err = 0;
+      }
     }
     pthread_mutex_unlock(&state->lock);
     return err;
@@ -438,6 +475,7 @@ static int stop_stream(CFTypeRef stream) {
   state->torchOnDeadlineNs = 0;
   state->torchStatusValid = false;
   state->hasStillOutput = false;
+  state->stillZoomHead = state->stillZoomCount = 0;
   pthread_mutex_unlock(&state->lock);
   if (tfd >= 0) close(tfd);
   if (fd >= 0) {
@@ -453,19 +491,18 @@ static int stop_stream(CFTypeRef stream) {
   return 0;
 }
 static bool fill_nv12(CVPixelBufferRef pixel, uint8_t *bytes, size_t width,
-                      size_t height) {
+                      size_t height, double zoom) {
   if (CVPixelBufferGetPlaneCount(pixel) != 2 || CVPixelBufferLockBaseAddress(pixel, 0))
     return false;
   const size_t dstWidth = CVPixelBufferGetWidthOfPlane(pixel, 0);
   const size_t dstHeight = CVPixelBufferGetHeightOfPlane(pixel, 0);
-  size_t cropWidth = width, cropHeight = height;
-  if (width * dstHeight > height * dstWidth)
-    cropWidth = (height * dstWidth / dstHeight) & ~(size_t)1;
-  else if (width * dstHeight < height * dstWidth)
-    cropHeight = (width * dstHeight / dstWidth) & ~(size_t)1;
-  // NV12 shares one CbCr pair among four luma samples. Use the same even origin for both planes.
-  const size_t left = ((width - cropWidth) / 2) & ~(size_t)1;
-  const size_t top = ((height - cropHeight) / 2) & ~(size_t)1;
+  struct CameraSourceCrop crop = camera_source_crop(width, height, dstWidth, dstHeight, zoom);
+  if (!crop.width || !crop.height) {
+    CVPixelBufferUnlockBaseAddress(pixel, 0);
+    return false;
+  }
+  const size_t cropWidth = crop.width, cropHeight = crop.height;
+  const size_t left = crop.left, top = crop.top;
   vImage_Error err = kvImageNoError;
   for (size_t p = 0; p < 2 && !err; ++p) {
     size_t subsample = p ? 2 : 1;
@@ -574,8 +611,15 @@ static void pump(CFTypeRef stream, int fd, uint64_t session, CFStringRef port) {
       if (!read_all(fd, buf, 8 + (size_t)frameWidth * frameHeight * 3 / 2)) break;
       @autoreleasepool {
         NSArray *previous = nil;
+        double sourceZoom;
         pthread_mutex_lock(&state->lock);
         active = (state->session == session && state->control != 0);
+        sourceZoom = state->requestedSourceZoom;
+        if (tag == 1 && state->stillZoomCount) {
+          sourceZoom = state->stillSourceZoom[state->stillZoomHead];
+          state->stillZoomHead = (state->stillZoomHead + 1) % 16;
+          --state->stillZoomCount;
+        }
         if (active && (!outputs || state->outputsChanged)) {
           previous = outputs;
           outputs = [stream_outputs(state->properties, &state->hasStillOutput, false) retain];
@@ -614,7 +658,7 @@ static void pump(CFTypeRef stream, int fd, uint64_t session, CFStringRef port) {
           OSType format = CVPixelBufferGetPixelFormatType(pixel);
           if ((format != kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange &&
                format != kCVPixelFormatType_420YpCbCr8BiPlanarFullRange) ||
-              !fill_nv12(pixel, buf + 8, frameWidth, frameHeight)) {
+              !fill_nv12(pixel, buf + 8, frameWidth, frameHeight, sourceZoom)) {
             CVPixelBufferRelease(pixel);
             continue;
           }
@@ -624,6 +668,15 @@ static void pump(CFTypeRef stream, int fd, uint64_t session, CFStringRef port) {
           CVBufferSetAttachment(pixel, CFSTR("MetadataDictionary"),
                                 (CFTypeRef) @{@"PortType" : (NSString *)port},
                                 kCVAttachmentMode_ShouldPropagate);
+          // Report the zoom applied to live output, not merely queued by a
+          // setter. A delayed still must not roll back the live zoom readback.
+          if (tag == 0) {
+            pthread_mutex_lock(&state->lock);
+            state->appliedSourceZoom = sourceZoom;
+            pthread_mutex_unlock(&state->lock);
+            if (source_zoom_supported(state))
+              IDroidCameraTraceSourceZoom(sourceZoom, sourceZoom);
+          }
           emit(pixel, pts);
           if (output == outputs.firstObject)
             count++;
@@ -825,6 +878,7 @@ int ISPCaptureDeviceCreate(CFAllocatorRef alloc, CFTypeRef deviceID,
     state->width = [format[@"SensorWidth"] intValue];
     state->height = [format[@"SensorHeight"] intValue];
     state->front = front;
+    state->requestedSourceZoom = state->appliedSourceZoom = 1.0;
     state->device = path;
     state->port = CFRetain((CFStringRef)port);
     state->unique = CFRetain((CFStringRef)name);

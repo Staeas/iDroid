@@ -20,6 +20,15 @@ static FILE *logFile;
 static bool attempted;
 static unsigned lines, samples;
 static double lastTime;
+static double requestedSourceZoom, appliedSourceZoom;
+
+// Observation only: do not make the capture thread wait for logging.
+void IDroidCameraTraceSourceZoom(double requested, double applied) {
+  if (pthread_mutex_trylock(&lock)) return;
+  requestedSourceZoom = requested;
+  appliedSourceZoom = applied;
+  pthread_mutex_unlock(&lock);
+}
 
 static bool relevant(NSString *key) {
   return [key rangeOfString:@"zoom" options:NSCaseInsensitiveSearch].location != NSNotFound ||
@@ -133,7 +142,7 @@ void IDroidCameraTraceSample(CMSampleBufferRef sample) {
       attempted = true;
       logFile = fopen("/var/mobile/Media/mate-camera-zoom.log", "w");
       if (logFile) {
-        fputs("Mate camera graph trace v2\n", logFile);
+        fputs("Mate camera graph trace v3 (source zoom)\n", logFile);
         inventory();
       }
     }
@@ -144,6 +153,8 @@ void IDroidCameraTraceSample(CMSampleBufferRef sample) {
       lastTime = seconds;
       ++samples;
       observeZoom(sample, samples);
+      fprintf(logFile, "source requested %.6f applied %.6f\n", requestedSourceZoom, appliedSourceZoom);
+      ++lines;
       CVPixelBufferRef image = CMSampleBufferGetImageBuffer(sample);
       fprintf(logFile, "sample %u pts %.6f image %zu %zu\n", samples,
               CMTimeGetSeconds(CMSampleBufferGetPresentationTimeStamp(sample)),

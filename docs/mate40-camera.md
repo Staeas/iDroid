@@ -124,3 +124,38 @@ observation-only mode 10 is not a substitute for that control. Physical
 handoffs also need fixed output geometry, shutter coordination, hysteresis,
 and native zoom-range coverage for the periscope before four-lens automatic
 switching can be enabled.
+
+## Source-control validation build
+
+The owner confirmed that `phone-13` reaches 1x, but sees a correction animation
+after Camera opens. `phone-14` also supplies 1 at the earlier
+`CAMUserPreferences.defaultZoomFactorForGraphConfiguration:captureOrientation:outputToExternalStorage:`
+boundary so graph creation and later viewfinder defaults agree. The original
+entry is SHA-256 guarded; the replacement is an authored constant-return leaf.
+The disappearance of the startup correction still needs a device test.
+
+The provider now implements the observed numeric `CMIOVideoZoomFactor` contract
+on the existing Back Camera port, with finite factors from 1 through 16. It
+crops each input frame once before filling Fig's enabled output pools, using
+one zoom snapshot for that frame's consumers. Preview, video and stills use the
+same source control. Stills retain their shutter-time factor in a bounded queue,
+so a later dial change does not change a delayed photo's crop. The getter reports
+the last zoom actually applied to live output, rather than an unapplied request.
+Front and ultra-wide ports keep the
+previous path. No extra full-frame buffer or GPU conversion is introduced.
+
+This is a validation step **before physical handoff**: Android still uses the
+manually selected sensor. The existing graph trace now records `source requested`
+and `applied` alongside UI/total zoom and downstream crop. The required test is
+1x -> 2x -> 5x -> 1x, including a still and a short recording. Confirm that 2x
+looks like 2x rather than 4x, that the downstream graph accounts for source zoom,
+and that returning to 1x restores the initial framing. If the property is never
+written or the graph still crops twice, fix that contract before routing sensors.
+
+On the phone guest, MainActivity requests Android's jump-cut window rotation.
+It also marks that window fullscreen, as required by the
+[Android rotation-animation contract](https://developer.android.com/reference/android/view/WindowManager.LayoutParams#rotationAnimation).
+Android's full-window screenshot animation otherwise spins Camera's preview and
+the portrait Home Screen even though iOS handles its own orientation events.
+Only the host transition is changed; orientation reports, panel geometry and
+iOS's own control/layout animations continue as before.

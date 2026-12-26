@@ -409,6 +409,16 @@ public final class MainActivity extends Activity {
         maxVolume = Math.max(1, audio.getStreamMaxVolume(android.media.AudioManager.STREAM_MUSIC));
         sentVolume = getSharedPreferences("volume", MODE_PRIVATE).getFloat("sent", -1);
         Device device = Device.current(this);
+        if (device == Device.PHONE) {
+            // iOS already animates the controls/layout for its orientation events.
+            // Android's screenshot rotation would animate the entire guest a second time,
+            // including Camera's preview and the portrait-only Home Screen.
+            WindowManager.LayoutParams attributes = getWindow().getAttributes();
+            // rotationAnimation is honored for fullscreen opaque windows.
+            attributes.flags |= WindowManager.LayoutParams.FLAG_FULLSCREEN;
+            attributes.rotationAnimation = WindowManager.LayoutParams.ROTATION_ANIMATION_JUMPCUT;
+            getWindow().setAttributes(attributes);
+        }
         tv = device == Device.TV;
         watch = device == Device.WATCH;
         mac = device == Device.MAC;

@@ -305,6 +305,12 @@ var codePatches = []codePatch{
 		words: []uint32{0x1E6E1000, 0xD65F03C0}},
 	{addr: 0x1BF33ACB0, phone: true, sum: "0e516e4850547525bcb430748e4e7e98a8b491ccaaa6c696a1350515f42f6ed3",
 		words: []uint32{0x1E6E1000, 0xD65F03C0}},
+	// CameraUI (24B156), CAMUserPreferences.defaultZoomFactorForGraphConfiguration:
+	// captureOrientation:outputToExternalStorage:. Supply 1 at the earlier preference
+	// boundary too, so initial graph creation and the viewfinder's later defaults agree.
+	// Keep live zoom setters intact. The replacement is the same authored double leaf.
+	{addr: 0x1BF2FB108, phone: true, sum: "5fd3bd79f662e830d53bb91d5091242b2b10787b1256bda8d88980b719134afd",
+		words: []uint32{0x1E6E1000, 0xD65F03C0}},
 	// AirPlaySupport (24B156): AirPlay's real-time audio connection always registers with
 	// rtPTPClockServer, which makes a CM8021ASClock on its first client. That needs the
 	// kernel's IOTimeSync gPTP services, which ikernel does not have, so audio to a HomePod
@@ -1437,7 +1443,7 @@ func patchCache(dir string) error {
 // each version of the list (a patch already made is left). The Data volume is not touched.
 const (
 	watchCachePatchVersion = "2\n"       // 1: the empty face gallery; 2: appsRestoreFile
-	phoneCachePatchVersion = "phone-13\n" // 1: display gamut; 2: display query retry budget (also iPad); 3: ChronoServices PNG icons; 4: snapshots' gamut; 5: also iPad; 6: SpringBoard snapshot; 7: App Library search; 8: Clock and Calendar bases; 9: skip cameracaptured ISP shader prewarm; 10: AirPlay real-time PTP clock on host time; 11: HEVC streams past the rate control that needs Apple's encoder; 12: CameraUI initial display factor; 13: viewfinder default source zoom
+	phoneCachePatchVersion = "phone-14\n" // 1: display gamut; 2: display query retry budget (also iPad); 3: ChronoServices PNG icons; 4: snapshots' gamut; 5: also iPad; 6: SpringBoard snapshot; 7: App Library search; 8: Clock and Calendar bases; 9: skip cameracaptured ISP shader prewarm; 10: AirPlay real-time PTP clock on host time; 11: HEVC streams past the rate control that needs Apple's encoder; 12: CameraUI initial display factor; 13: viewfinder default source zoom; 14: initial graph preference zoom
 )
 
 func refreshCachePatches(root string) error {
