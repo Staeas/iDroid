@@ -286,8 +286,10 @@ jobs:
   release:
     needs: [hygiene, memory, scaler, apk]
     if: >-
-      (github.event_name == 'push' && github.ref == 'refs/heads/main') ||
-      inputs.publish_release
+      !cancelled() && needs.hygiene.result == 'success'
+      && needs.memory.result == 'success' && needs.scaler.result == 'success'
+      && needs.apk.result == 'success'
+      && ((github.event_name == 'push' && github.ref == 'refs/heads/main') || inputs.publish_release)
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:

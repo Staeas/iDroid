@@ -83,3 +83,34 @@ dimensions, but uses physical main ID `2` for optical metadata. The owner's
 report that ordinary Photo always opens at 2x remains a device validation
 item; correcting this metadata must not be reported as a verified default-zoom
 fix before a fresh launch is checked.
+
+## Explicit initial zoom and the native source control
+
+The 24B156 CameraUI default-zoom routine calls
+`CAMCaptureCapabilities._forcedInitialZoomDisplayFactor` near the end of its
+device/mode selection. A positive display factor overrides the default;
+subsequent dial and pinch changes use separate methods. The phone cache patch
+version `phone-12` supplies a clean-room constant-return implementation with
+factor `1.0`, guarded by the SHA-256 of the original getter. Existing roots
+receive it through fwprep's incremental job-time cache refresh. This is an
+explicit initial-zoom change; the optics correction alone was not a verified
+fix. Check a fresh ordinary Photo launch and subsequent zoom interaction on
+the owner's phone before declaring the behavior fixed.
+
+Further read-only interface analysis on the owner's installed firmware found
+`BWFigVideoCaptureStream.isCMIOZoomFactorSupported`, `setCmioZoomFactor:` and
+`cmioZoomFactor`. The support check looks for **CMIOVideoZoomFactor** in the
+stream's supported-property dictionary, and the setter/getter use that same
+numeric property. Our ISP provider does not currently advertise it, explaining
+why prior ISP property tracing missed the native zoom path. These interface
+names and the property contract were observed at the installed firmware
+boundary; no firmware implementation is included here.
+
+The next optical-routing stage must implement that source-level control in
+both the ISP provider and Camera2, with actual applied-zoom feedback, before
+advertising support. Merely adding the property would make the firmware
+believe source zoom is implemented while leaving the image unzoomed. The
+observation-only mode 10 is not a substitute for that control. Physical
+handoffs also need fixed output geometry, shutter coordination, hysteresis,
+and native zoom-range coverage for the periscope before four-lens automatic
+switching can be enabled.

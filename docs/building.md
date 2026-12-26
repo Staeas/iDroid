@@ -134,6 +134,11 @@ signs the same tested APK, checks that `main` and the PR head have not changed,
 then merges and publishes it. A merge conflict opens an issue. Failed builds or
 missing signing credentials leave the PR open for repair.
 
+The camera provider is cached by source hash. A cache hit intentionally skips
+`camera-provider`; that skipped ancestor must not suppress the release job.
+The release condition uses an explicit status function and checks the four
+required jobs individually, so successful cached builds still sign and publish.
+
 Mate Panel keeps its own Android package ID and signing key. An update signed
 with the same key installs over Mate Panel and retains its app data and prepared
 iOS firmware; installing the official iDroid package is a separate operation.
