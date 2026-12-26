@@ -87,6 +87,23 @@ jobs:
             python3 scripts/check-pr-hygiene.py --patches-only
           fi
 
+  memory:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.ref || github.sha }}
+      - name: Test memory pressure delivery and event collector regressions
+        run: |
+          mkdir -p build
+          c++ -std=gnu++20 -O2 -pthread -ffunction-sections -fdata-sections -Wl,--gc-sections \
+            tests/host/keventservicetest.cpp kernel/kevent.cpp -o build/keventservicetest
+          build/keventservicetest
+          c++ -std=gnu++20 -O2 -pthread -ffunction-sections -fdata-sections -Wl,--gc-sections \
+            tests/host/keventdeletetest.cpp -o build/keventdeletetest
+          build/keventdeletetest
+
   scaler:
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 10
@@ -200,7 +217,7 @@ jobs:
           if-no-files-found: error
 
   release:
-    needs: [hygiene, scaler, apk]
+    needs: [hygiene, memory, scaler, apk]
     if: >-
       (github.event_name == 'push' && github.ref == 'refs/heads/main') ||
       inputs.publish_release

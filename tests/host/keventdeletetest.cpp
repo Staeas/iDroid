@@ -9,6 +9,7 @@
 #include "../../kernel/kevent.cpp"
 
 namespace idroid {
+namespace shm { void wake_all(std::atomic<uint32_t>*) {} }
 uint32_t g_log_mask;
 void logf(const char*, ...) {}
 ThreadHost* current_thread() { return nullptr; }
@@ -16,6 +17,8 @@ namespace commpage { uint64_t absolute_time() { return 0; } }
 namespace darwin { int err(int e) { return e; } }
 namespace trap { bool icmp_poll_err_is_readable(int) { return false; } }
 namespace proc {
+MemoryPressure memory_pressure() { return {80, false}; }
+std::atomic<uint32_t>* events_word() { return nullptr; }
 int32_t self_pid() { return 1; }
 void unwatch_exit(ExitWatch*) {}
 bool event_state(int32_t, uint32_t*, uint32_t*, bool*, int32_t*, ExitWatch**) { return false; }

@@ -44,6 +44,7 @@ void clear_ready_hook(uint32_t, uint64_t) {}
 }  // namespace ipc
 
 namespace proc {
+MemoryPressure memory_pressure() { return {80, false}; }
 // The posts of this process, by signal number, and the word the process watcher waits on.
 static std::atomic<uint32_t> g_sig_events{0};
 static std::atomic<uint32_t> g_posts[32];

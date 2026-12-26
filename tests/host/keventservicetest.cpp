@@ -40,6 +40,7 @@ struct Batch {
 constexpr uint32_t kSelf = 0x103, kOther = 0x207;
 constexpr int32_t kManager = 0x02000000;
 unsigned requests[2], failures;
+proc::MemoryPressure pressure{80, false};
 ipc::ReadyHook ready;
 uint64_t token;
 void (*on_peek)();
@@ -262,6 +263,55 @@ int kevent64(uint64_t kq, Event64* change, Event64* out, int64_t seconds) {
   return r.err ? -1 : static_cast<int>(r.v0);
 }
 
+// Exercise the real collector with deterministic host pressure transitions.
+void memory_notifications() {
+  auto q = kevent::kqueue_create();
+  Event64 watch{0, -14, 0x21, 7, 0, 123, {}}, out{};
+  check(kevent64(q.v0, &watch, &out, 0) == 0, "no initial normal pressure event");
+  pressure = {20, false};
+  kevent::refresh_memory_pressure();
+  check(kevent64(q.v0, nullptr, &out, 0) == 1 && out.fflags == 2 && out.udata == 123,
+        "warning reaches subscribed collector");
+  kevent::refresh_memory_pressure();
+  check(kevent64(q.v0, nullptr, &out, 0) == 0, "unchanged pressure does not spin");
+  pressure = {5, false};
+  kevent::refresh_memory_pressure();
+  check(kevent64(q.v0, nullptr, &out, 0) == 1 && out.fflags == 4, "critical pressure");
+  pressure = {80, true};
+  kevent::refresh_memory_pressure();
+  check(kevent64(q.v0, nullptr, &out, 0) == 0, "failed sample does not announce recovery");
+  pressure = {80, false};
+  kevent::refresh_memory_pressure();
+  check(kevent64(q.v0, nullptr, &out, 0) == 1 && out.fflags == 1, "normal recovery");
+  watch.flags = 2;
+  kevent64(q.v0, &watch, nullptr, 0);
+  pressure = {20, false};
+  kevent::refresh_memory_pressure();
+  check(kevent64(q.v0, nullptr, &out, 0) == 0, "deleted subscription stays silent");
+  watch.flags = 0x21;
+  watch.fflags = 4;
+  check(kevent64(q.v0, &watch, &out, 0) == 0, "subscription mask excludes warning");
+  pressure = {5, false};
+  kevent::refresh_memory_pressure();
+  check(kevent64(q.v0, nullptr, &out, 0) == 1 && out.fflags == 4, "masked critical event");
+  watch.flags = 2;
+  kevent64(q.v0, &watch, nullptr, 0);
+  watch.flags = 0xa1;
+  watch.fflags = 7;
+  check(kevent64(q.v0, &watch, &out, 0) == 1 && out.fflags == 4,
+        "new subscription receives existing pressure");
+  pressure = {80, false};
+  kevent::refresh_memory_pressure();
+  check(kevent64(q.v0, nullptr, &out, 0) == 0, "dispatch subscription disabled after delivery");
+  watch.flags = 4;
+  check(kevent64(q.v0, &watch, &out, 0) == 1 && out.fflags == 1,
+        "dispatch reenable delivers pending recovery");
+  watch.flags = 2;
+  kevent64(q.v0, &watch, nullptr, 0);
+  kevent::fd_closed(static_cast<int>(q.v0));
+  close(static_cast<int>(q.v0));
+}
+
 int g_sv[2];
 uint64_t g_observer;
 
@@ -310,6 +360,7 @@ int create_host_thread(pthread_t* t, const pthread_attr_t* attr, void* (*main)(v
   return pthread_create(t, attr, main, arg);
 }
 namespace shm {
+void wake_all(std::atomic<uint32_t>*) {}
 bool wait(std::atomic<uint32_t>*, uint32_t, int64_t, bool*) { return false; }
 }
 uint32_t g_log_mask;
@@ -318,6 +369,7 @@ ThreadHost* current_thread() { return nullptr; }
 namespace commpage { uint64_t absolute_time() { return 0; } }
 namespace darwin { int err(int e) { return e; } }
 namespace proc {
+MemoryPressure memory_pressure() { return pressure; }
 std::atomic<uint32_t>* events_word() { return nullptr; }  // no process watcher
 bool poll_children() { return false; }
 int32_t self_pid() { return 1; }
@@ -385,6 +437,7 @@ uint64_t receive_into(uint32_t, uint64_t, uint64_t, uint32_t, uint32_t*, uint32_
 }  // namespace idroid
 
 int main() {
+  memory_notifications();
   ownership(kSelf, false, true);
   ownership(kSelf, true, true);
   ownership(kOther, true, false);

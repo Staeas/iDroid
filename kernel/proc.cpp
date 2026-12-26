@@ -1955,6 +1955,8 @@ void shed_under_pressure() {
     int32_t pid;
     int32_t host;
     int tier;
+    int service_order;
+    uint64_t footprint;
     char path[256];
   };
   static thread_local Victim victims[kMaxProcs];
@@ -1968,10 +1970,27 @@ void shed_under_pressure() {
       victims[n].pid = p.pid;
       victims[n].host = p.host_pid;
       victims[n].tier = tier;
+      const std::string_view path(p.path);
+      // A WebContent tab is isolated; losing Networking/GPU breaks every tab.
+      victims[n].service_order = path.find("com.apple.WebKit.WebContent") != path.npos ? 0
+          : is_webkit_helper(path) ? 2 : 1;
+      victims[n].footprint = 0;
       snprintf(victims[n].path, sizeof victims[n].path, "%s", p.path);
       ++n;
     }
   }
+  // Read host accounting outside the shared process lock. Among equally expendable
+  // processes, reclaim the largest first instead of walking launch order and killing
+  // dozens of small services before reaching a large WebContent process.
+  for (int i = 0; i < n; ++i) {
+    Memory mem{};
+    if (memory(victims[i].host, mem, false)) victims[i].footprint = mem.anon + mem.swap;
+  }
+  std::sort(victims, victims + n, [](const Victim& a, const Victim& b) {
+    if (a.tier != b.tier) return a.tier < b.tier;
+    if (a.service_order != b.service_order) return a.service_order < b.service_order;
+    return a.footprint > b.footprint;
+  });
   // A batch a tick, lowest tier first. Shed processes come back (chronod respawns a shed
   // widget extension, PosterBoard the poster on screen): ShedHistory says how soon the same
   // path may go again. Recorded only after a successful kill.
@@ -1987,6 +2006,9 @@ void shed_under_pressure() {
       history.shed(victims[i].path, now);
       logf("ikernel: jetsam: pid %d (%s, host %d) shed at memory level %d (available %ld of %ld kB)",
            victims[i].pid, victims[i].path, victims[i].host, memorystatus_level(), avail_kb, total_kb);
+      // Give a large victim time to exit and free its mappings before deciding to kill
+      // another service from the same stale pressure sample (the next poll is 1 s away).
+      if (tier == 1 && victims[i].footprint >= (128ull << 20)) return;
     }
   }
 }

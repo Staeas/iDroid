@@ -22,6 +22,8 @@ bool watch_network(int fd);
 void watch_processes();
 // Wake timer_main if running (without starting helper threads).
 void wake_timers();
+// Recheck local memory-pressure subscriptions against the shared host pressure sample.
+void refresh_memory_pressure();
 // A new stream socket: its read and write filters stay quiet until socket_ready (a connect,
 // connectx or listen through any descriptor for it) or socket_connecting. Argument
 // validation failures before connect leave it waiting. A child starts with none.

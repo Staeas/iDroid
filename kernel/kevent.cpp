@@ -96,6 +96,8 @@ struct Knote {
   uint32_t p_execs, p_forks;  // EVFILT_PROC: the target's counters when last seen
   uint32_t p_pending;         // EVFILT_PROC: NOTE_* bits not yet delivered
   int32_t p_status;           // its exit status
+  uint32_t pressure_seen;      // last sampled memory pressure state
+  uint32_t pressure_pending;   // subscribed states not yet delivered
   uint32_t sig_total;           // EVFILT_SIGNAL: its last delivered count of posted signals
   bool busy;                  // being produced (g_lock may be dropped meanwhile)
   bool dying;                 // being dropped (g_lock may be dropped meanwhile)
@@ -203,6 +205,7 @@ int g_free_knote_hint;
 // g_knote_end, and reads nothing without them.
 uint16_t g_pw_head, g_pw_tail;
 int g_pw_signals;
+int g_pw_memory;
 auto& g_kqs = g_t->kqs;
 int g_kq_end;
 // Open-addressed map from workloop id (wl_id != 0) to kq index + 1 (0 = empty, -1 = tombstone).
@@ -775,6 +778,7 @@ void pw_add(int i) {
   else g_pw_head = static_cast<uint16_t>(i + 1);
   g_pw_tail = static_cast<uint16_t>(i + 1);
   if (k.kev.filter == EVFILT_SIGNAL) ++g_pw_signals;
+  if (k.kev.filter == EVFILT_MEMORYSTATUS) ++g_pw_memory;
 }
 
 void pw_remove(int i) {
@@ -789,6 +793,10 @@ void pw_remove(int i) {
   k.pw_listed = false;
   if (k.kev.filter == EVFILT_SIGNAL) {
     --g_pw_signals;
+    return;
+  }
+  if (k.kev.filter == EVFILT_MEMORYSTATUS) {
+    --g_pw_memory;
     return;
   }
   // The last EVFILT_PROC knote of this process on its pid: the target's events stop waking
@@ -1002,6 +1010,22 @@ void sig_apply(int i, const uint32_t (&posts)[32]) {
   activate(i);
 }
 
+// Interface bits from Darwin's event_private.h, not implementation code.
+// Share the sysctl pressure thresholds: normal >=25%, warning >=12%, critical <12%.
+uint32_t pressure_state() {
+  const auto p = proc::memory_pressure();
+  if (p.incomplete) return 0;
+  return p.level >= 25 ? 1u : p.level >= 12 ? 2u : 4u;
+}
+
+void pressure_apply(int i, uint32_t state) {
+  Knote& k = g_knotes[i];
+  if (!state || state == k.pressure_seen) return;
+  k.pressure_seen = state;
+  k.pressure_pending |= state & k.kev.fflags;
+  if (k.pressure_pending && k.enabled) activate(i);
+}
+
 // Brings this process's EVFILT_PROC and EVFILT_SIGNAL knotes up to date after a process
 // event. It walks only those knotes (g_pw_head), not the whole knote table, and reads the
 // shared process table in one lock hold per batch of them (none without them), not one a
@@ -1030,6 +1054,8 @@ void proc_scan() {
       st[n].watch = k.exit_watch;
       st[n].status = k.p_status;
       if (++n == kBatch) flush();
+    } else if (k.kev.filter == EVFILT_MEMORYSTATUS) {
+      pressure_apply(i, pressure_state());
     } else if (k.kev.filter == EVFILT_SIGNAL) {
       if (!have_posts) {
         proc::signal_posts_all(proc::self_pid(), posts);
@@ -1061,11 +1087,13 @@ void* proc_main(void*) {
     uint32_t seq = w->load();
     // The parent's observer publishes confirmed exits to the word of each process that
     // watches the child (and to pid 1's).
+    int64_t wait_ns = -1;
     {
       KevHold h;
       proc_scan();
+      if (g_pw_memory) wait_ns = 250000000;
     }
-    shm::wait(w, seq, -1);
+    shm::wait(w, seq, wait_ns);
   }
   return nullptr;
 }
@@ -1366,6 +1394,19 @@ int apply(int kq, const Kev& c) {
         pw_add(i);
         watch_processes();  // this process's watcher consumes the counts under g_lock
         break;
+      case EVFILT_MEMORYSTATUS:
+        k.kev.flags |= EV_CLEAR;
+        pw_add(i);
+        watch_processes();
+        // A subscriber created during pressure must not miss the warning.
+        if (uint32_t state = pressure_state(); state != 1) pressure_apply(i, state);
+        else k.pressure_seen = state;
+        // Wake a watcher that was already asleep without a timeout.
+        if (auto* word = proc::events_word()) {
+          word->fetch_add(1, std::memory_order_release);
+          shm::wake_all(word);
+        }
+        break;
       case EVFILT_USER:
         if (c.fflags & NOTE_TRIGGER) activate(i);
         break;
@@ -1425,6 +1466,11 @@ int apply(int kq, const Kev& c) {
         update_epoll(static_cast<int>(c.ident));
       }
     }
+    if (c.filter == EVFILT_MEMORYSTATUS) {
+      k.kev.flags |= EV_CLEAR;
+      k.kev.fflags = c.fflags;
+      k.pressure_pending &= c.fflags;
+    }
     if (c.filter == EVFILT_MACHPORT) {
       k.kev.fflags = c.fflags;
       k.kev.ext[0] = c.ext[0];
@@ -1462,6 +1508,7 @@ int apply(int kq, const Kev& c) {
       kick_timers();
     }
     k.enabled = true;
+    if (k.kev.filter == EVFILT_MEMORYSTATUS && k.pressure_pending) activate(i);
     sync_active(i);
     if (k.kev.filter == EVFILT_READ || k.kev.filter == EVFILT_WRITE ||
         (k.kev.filter == EVFILT_SOCK && !k.active && sock_can_arm(k)))
@@ -1519,6 +1566,12 @@ bool produce(int i, Kev* out, uint64_t* data_top, uint64_t data_bottom, bool sta
   out->flags = static_cast<uint16_t>(k.kev.flags & (EV_EOF | EV_ONESHOT | EV_CLEAR | EV_DISPATCH | EV_UDATA_SPECIFIC));
   out->data = 0;
   switch (k.kev.filter) {
+    case EVFILT_MEMORYSTATUS:
+      out->fflags = k.pressure_pending;
+      k.pressure_pending = 0;
+      k.active = false;
+      if (!out->fflags) { active_list_remove(i); return false; }
+      break;
     case EVFILT_TIMER:
       out->data = k.fired;
       k.fired = 0;
@@ -2405,6 +2458,7 @@ static void reset_queues(bool exec) {
   g_edge_fd_count = 0;
   g_pw_head = g_pw_tail = 0;
   g_pw_signals = 0;
+  g_pw_memory = 0;
   const pid_t pid = getpid();
   const bool forked = (pid != g_tables_pid);
   g_tables_pid = pid;
@@ -2483,6 +2537,13 @@ void reset_after_exec() {
 }
 
 void wake_timers() { kick_timers(); }
+
+void refresh_memory_pressure() {
+  KevHold h;
+  const uint32_t state = pressure_state();
+  for (uint16_t cur = g_pw_head; cur; cur = g_knotes[cur - 1].pw_next)
+    if (g_knotes[cur - 1].kev.filter == EVFILT_MEMORYSTATUS) pressure_apply(cur - 1, state);
+}
 
 void watch_processes() {
   const int32_t pid = proc::self_pid();
