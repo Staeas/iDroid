@@ -72,3 +72,14 @@ sensor. Work runs off the preview thread and the trace stops after 120 samples.
 Test after installing: open Camera, move the native dial through 1x, 2x, 5x,
 then back to 1x within the first minute. Read both logs to verify transport and
 identify a crop-compensated handoff before enabling automatic physical switching.
+
+The host trace on `61ee49c3` confirmed delivery: UI/total zoom started at 2,
+reached 1 and 5, and the active stream stayed at rear Camera2 ID `0`.
+It also exposed a calibration mismatch: logical ID `0` lists focal lengths
+`[3.46, 6.67]` mm, while physical main ID `2` reports `6.67` mm and ultra-wide
+ID `4` reports `3.46` mm. Taking the logical array's first value mislabeled
+the main stream's optics. The next build keeps logical ID `0` and its stream
+dimensions, but uses physical main ID `2` for optical metadata. The owner's
+report that ordinary Photo always opens at 2x remains a device validation
+item; correcting this metadata must not be reported as a verified default-zoom
+fix before a fresh launch is checked.

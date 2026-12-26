@@ -1,0 +1,11 @@
+<!-- SPDX-License-Identifier: GPL-3.0-or-later -->
+<resources>
+    <string name="huawei_nav_title">系统导航手势</string>
+    <string name="huawei_nav_setup">设置快捷开关</string>
+    <string name="huawei_nav_on">手势已开启</string>
+    <string name="huawei_nav_off">按键导航</string>
+    <string name="huawei_nav_detail">从华为控制中心切换系统导航方式</string>
+    <string name="huawei_nav_help">在华为控制中心的“编辑快捷开关”中添加“系统导航手势”。点击即可在系统手势与按键导航间切换。这会影响整部手机，也包括侧边返回手势；再点一次即可恢复。顶部控制中心仍可打开。\n\n首次使用需连接电脑授权一次：\n%1$s\n\n也可在华为“设置 → 系统和更新 → 系统导航方式”中恢复手势。</string>
+    <string name="huawei_nav_unsupported">此快捷开关需要支持对应系统导航设置的华为手机。</string>
+    <string name="huawei_nav_failed">无法切换导航方式。请检查一次性授权，或使用华为系统导航设置。</string>
+</resources>

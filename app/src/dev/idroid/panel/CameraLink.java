@@ -503,6 +503,20 @@ final class CameraLink implements Closeable {
         if (cameras.front != null) lenses.put("Front Camera", lens(cameras.front));
         if (cameras.back != null) {
             JSONObject back = lens(cameras.back);
+            if (mateRearLensesSupported() && "0".equals(cameras.back.id)) {
+                // This Mate's logical ID 0 lists [3.46, 6.67] mm: index zero is the
+                // ultra wide lens, but its default stream is the main sensor (ID 2).
+                // Keep Huawei's logical processing and stream dimensions while reporting
+                // the optics of that physical source to iOS's field-of-view calculation.
+                try {
+                    CameraCharacteristics main = manager.getCameraCharacteristics("2");
+                    if (mateRearCamera(main))
+                        back = lens(new Source(cameras.back.id, main, cameras.back.sizes,
+                                cameras.back.still, cameras.back.zoom));
+                } catch (CameraAccessException | IllegalArgumentException e) {
+                    Log.w("iDroidCamera", "Cannot read main sensor optics; keeping logical metadata", e);
+                }
+            }
             // fwprep ignores this host-only field. Save it alongside the profile so
             // the live stream uses the lens whose dimensions were prepared at boot.
             if (mateRearLensesSupported()) back.put("androidId", cameras.back.id);

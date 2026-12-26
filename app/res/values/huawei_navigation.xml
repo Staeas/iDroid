@@ -1,0 +1,11 @@
+<!-- SPDX-License-Identifier: GPL-3.0-or-later -->
+<resources>
+    <string name="huawei_nav_title">System navigation gestures</string>
+    <string name="huawei_nav_setup">Set up shortcut</string>
+    <string name="huawei_nav_on">Gestures enabled</string>
+    <string name="huawei_nav_off">Button navigation</string>
+    <string name="huawei_nav_detail">Switch Huawei navigation from Control Panel</string>
+    <string name="huawei_nav_help">Add “System navigation gestures” using Edit switches in Huawei Control Panel. Tap it to switch between system gestures and button navigation. This affects the whole phone, including side back gestures. Tap again to restore gestures; the top Control Panel stays available.\n\nOne-time setup from a connected computer:\n%1$s\n\nYou can also restore gestures in Huawei Settings → System &amp; updates → System navigation.</string>
+    <string name="huawei_nav_unsupported">This shortcut needs a Huawei phone with a supported system navigation setting.</string>
+    <string name="huawei_nav_failed">Could not change navigation. Check the one-time authorization or use Huawei System navigation settings.</string>
+</resources>

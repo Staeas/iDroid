@@ -1137,6 +1137,10 @@ public final class SettingsActivity extends Activity {
 
         // CONTROLS
         if (available(Page.CONTROLS)) {
+            if (HuaweiNavigation.state(this) >= 0)
+                indexSetting(R.string.huawei_nav_title,
+                        "Huawei navigation gestures tile control panel 华为 系统导航手势 控制中心 快捷开关",
+                        Page.CONTROLS, R.drawable.ic_ui_home_controls, purple);
             if (phone) {
                 indexSetting(R.string.nav_title,
                         "quick actions floating navigation 快捷操作 悬浮导航", Page.CONTROLS,
@@ -1670,6 +1674,9 @@ public final class SettingsActivity extends Activity {
         title.setText(R.string.settings_cat_controls);
         Device current = Device.current(this);
         LinearLayout g = current == Device.MAC ? null : group(null);
+        if (g != null && HuaweiNavigation.state(this) >= 0)
+            row(g, getString(R.string.huawei_nav_title), getString(R.string.huawei_nav_detail),
+                    v -> startActivity(new android.content.Intent(this, HuaweiNavigationActivity.class)));
         if (current == Device.PHONE) {
             row(g, getString(R.string.nav_title), getString(R.string.nav_detail), v -> {
                 startActivity(new android.content.Intent(this, MainActivity.class)
