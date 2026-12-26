@@ -37,7 +37,7 @@ three rear physical cameras ([Apple specifications](https://support.apple.com/en
 The ISP-property diagnostic was removed after that test. The next diagnostic
 observes the preview sink above the ISP boundary: it inventories loaded BW
 zoom/crop interfaces and samples numeric crop/zoom attachments without replacing
-any controls. `guest/camera/zoom-trace.m` writes at most 512 lines and 120 samples
+any controls. `guest/camera/zoom-trace.m` writes at most 2048 lines and 120 samples
 (no more than two samples per second) to
 `/var/mobile/Media/mate-camera-zoom.log`. It records no image data. After installing,
 open Camera and exercise the zoom dial during the first minute of preview; the
@@ -50,3 +50,25 @@ its cadence cannot establish the camera preview's frame rate or prove physical
 lens switching. The recording is user material and must not be committed.
 The working manual lens selection remains the supported path until a control
 handoff has been observed and tested.
+
+## Observed zoom metadata and host correlation
+
+The owner's test on `82f51618` exposed numeric `UIZoomFactor` and
+`TotalZoomFactor` attachments at the image queue sink. At a total zoom of
+4.99803448, `MetadataDictionary/FinalCropRectFromSource` had width and height
+0.200078652. Their reciprocal tracks the requested zoom. This establishes a
+readback path; it does not establish a pre-scaler control or a crop override.
+Applying the same zoom in Camera2 would therefore risk a second zoom downstream.
+
+The next build forwards these observations at most twice a second over the
+camera bridge's observation-only mode 10. Its 24-byte little-endian packet is
+`uint32 magic (0x315A4D49), uint32 sequence, float ui, float total, float cropWidth,
+float cropHeight`. Only cameracaptured may open `/dev/idroid-camera-zoom`.
+Android writes `files/camera-zoom-host.log`, including the active stream's
+Camera2 ID and the measured focal lengths, sensor sizes and apertures of the
+known Mate sensors. The handler never changes a capture request or opens a
+sensor. Work runs off the preview thread and the trace stops after 120 samples.
+
+Test after installing: open Camera, move the native dial through 1x, 2x, 5x,
+then back to 1x within the first minute. Read both logs to verify transport and
+identify a crop-compensated handoff before enabling automatic physical switching.

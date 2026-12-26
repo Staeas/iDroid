@@ -10,6 +10,10 @@
 #include <stdlib.h>
 #include <string.h>
 #include <time.h>
+#include <fcntl.h>
+#include <math.h>
+#include <sys/socket.h>
+#include <unistd.h>
 
 static pthread_mutex_t lock = PTHREAD_MUTEX_INITIALIZER;
 static FILE *logFile;
@@ -25,7 +29,7 @@ static bool relevant(NSString *key) {
 
 // Print scalar geometry only, never frame contents or unrelated attachment values.
 static void geometry(id value, NSString *path, unsigned depth, bool selected) {
-  if (!value || depth > 4 || lines >= 512) return;
+  if (!value || depth > 4 || lines >= 2048) return;
   if ([value isKindOfClass:NSDictionary.class]) {
     for (id key in value) {
       if (![key isKindOfClass:NSString.class]) continue;
@@ -51,12 +55,58 @@ static void geometry(id value, NSString *path, unsigned depth, bool selected) {
   }
 }
 
+// Mode 10 is observation-only. The serial worker owns its descriptor, and at most
+// one small packet is queued per sampled frame; camera preview never waits on IO.
+static void observeZoom(CMSampleBufferRef sample, unsigned sequence) {
+  CFTypeRef ui = CMGetAttachment(sample, CFSTR("UIZoomFactor"), NULL);
+  CFTypeRef total = CMGetAttachment(sample, CFSTR("TotalZoomFactor"), NULL);
+  if (!ui || !total || CFGetTypeID(ui) != CFNumberGetTypeID() ||
+      CFGetTypeID(total) != CFNumberGetTypeID()) return;
+  struct { uint32_t magic, sequence; float ui, total, width, height; } packet =
+      {0x315A4D49, sequence, 1, 1, 1, 1};
+  _Static_assert(sizeof(packet) == 24, "zoom wire layout");
+  CFNumberGetValue(ui, kCFNumberFloatType, &packet.ui);
+  CFNumberGetValue(total, kCFNumberFloatType, &packet.total);
+  NSDictionary *metadata = (id)CMGetAttachment(sample, CFSTR("MetadataDictionary"), NULL);
+  if ([metadata isKindOfClass:NSDictionary.class]) {
+    NSDictionary *crop = metadata[@"FinalCropRectFromSource"];
+    if ([crop isKindOfClass:NSDictionary.class]) {
+      NSNumber *w = crop[@"Width"], *h = crop[@"Height"];
+      if ([w isKindOfClass:NSNumber.class]) packet.width = w.floatValue;
+      if ([h isKindOfClass:NSNumber.class]) packet.height = h.floatValue;
+    }
+  }
+  if (!isfinite(packet.ui) || packet.ui <= 0 || !isfinite(packet.total) || packet.total <= 0) return;
+  static dispatch_once_t once;
+  static dispatch_queue_t queue;
+  dispatch_once(&once, ^{ queue = dispatch_queue_create("mate-camera-zoom", DISPATCH_QUEUE_SERIAL); });
+  dispatch_async(queue, ^{
+    static int fd = -1;
+    if (fd < 0) {
+      fd = open("/dev/idroid-camera-zoom", O_RDWR | O_CLOEXEC);
+      if (fd >= 0) {
+        int one = 1;
+        setsockopt(fd, SOL_SOCKET, SO_NOSIGPIPE, &one, sizeof(one));
+      }
+    }
+    if (fd >= 0 && send(fd, &packet, sizeof(packet), MSG_DONTWAIT) != sizeof(packet)) {
+      close(fd);
+      fd = -1;
+    }
+    if (sequence == 120 && fd >= 0) { close(fd); fd = -1; }
+  });
+}
+
 static void inventory(void) {
   unsigned count = 0;
   Class *classes = objc_copyClassList(&count);
   for (unsigned i = 0; classes && i < count && lines < 192; ++i) {
     const char *name = class_getName(classes[i]);
     if (strncmp(name, "BW", 2)) continue;
+    // Prioritize stream/session controls; unrelated inference and analytics classes
+    // exhausted the v1 inventory before capture-device controls could be listed.
+    if (strstr(name, "Inference") || strstr(name, "Analytics") || strstr(name, "Configuration") ||
+        strstr(name, "Metadata") || strstr(name, "Descriptor") || strstr(name, "Encoder")) continue;
     unsigned n = 0;
     Method *methods = class_copyMethodList(classes[i], &n);
     for (unsigned j = 0; methods && j < n && lines < 192; ++j) {
@@ -83,16 +133,17 @@ void IDroidCameraTraceSample(CMSampleBufferRef sample) {
       attempted = true;
       logFile = fopen("/var/mobile/Media/mate-camera-zoom.log", "w");
       if (logFile) {
-        fputs("Mate camera graph trace v1\n", logFile);
+        fputs("Mate camera graph trace v2\n", logFile);
         inventory();
       }
     }
     struct timespec now;
     clock_gettime(CLOCK_MONOTONIC, &now);
     double seconds = now.tv_sec + now.tv_nsec / 1e9;
-    if (logFile && samples < 120 && lines < 512 && seconds - lastTime >= 0.5) {
+    if (logFile && samples < 120 && lines < 2048 && seconds - lastTime >= 0.5) {
       lastTime = seconds;
       ++samples;
+      observeZoom(sample, samples);
       CVPixelBufferRef image = CMSampleBufferGetImageBuffer(sample);
       fprintf(logFile, "sample %u pts %.6f image %zu %zu\n", samples,
               CMTimeGetSeconds(CMSampleBufferGetPresentationTimeStamp(sample)),
@@ -109,7 +160,7 @@ void IDroidCameraTraceSample(CMSampleBufferRef sample) {
       geometry((id)CMSampleBufferGetSampleAttachmentsArray(sample, false), @"per-sample", 0, false);
       fflush(logFile);
     }
-    if (logFile && (samples >= 120 || lines >= 512)) {
+    if (logFile && (samples >= 120 || lines >= 2048)) {
       fclose(logFile);
       logFile = NULL;
     }

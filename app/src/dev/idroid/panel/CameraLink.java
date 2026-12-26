@@ -63,7 +63,7 @@ final class CameraLink implements Closeable {
         boolean asked; // UI thread only, once per guest connection
         // The guest reads the frame sizes once, at the start of its connection: what it was
         // told, as the streams deliver them (before rotation), for every camera opened after.
-        String sentCameraId;
+        volatile String sentCameraId;
         Size sentPreview, sentStill;
         Client(LocalSocket socket, boolean front, boolean wide) {
             this.socket = socket;
@@ -145,12 +145,18 @@ final class CameraLink implements Closeable {
             socket.setSoTimeout(5000);
             InputStream in = new LocalSocketInput(socket.getInputStream());
             int mode = in.read();
-            if (mode == 8 || mode == 9) {
+            if (mode == 8 || mode == 9 || mode == 10) {
                 synchronized (this) {
                     if (closed) return;
                     encoders.add(socket);
                 }
-                try { VideoEncoderLink.serve(socket, mode == 9); }
+                try {
+                    if (mode == 10) CameraZoomProbe.serve(activity, in, () -> {
+                        Client active = current;
+                        return active == null ? "none" : (active.front ? "front:" : "rear:") + active.sentCameraId;
+                    });
+                    else VideoEncoderLink.serve(socket, mode == 9);
+                }
                 finally {
                     synchronized (this) { encoders.remove(socket); }
                 }

@@ -267,10 +267,12 @@ jobs:
           mkdir -p build/mate-panel-tests
           javac --release 8 -Xlint:-options -cp "$CP" -d build/mate-panel-tests \
             tests/android/GpuDriverTest.java tests/android/PhoneDisplayTest.java \
-            tests/android/CameraSelectionTest.java tests/android/CameraYuvTest.java
+            tests/android/CameraSelectionTest.java tests/android/CameraYuvTest.java \
+            tests/android/CameraZoomObservationTest.java
           java -cp "build/mate-panel-tests:$CP" dev.idroid.panel.GpuDriverTest
           java -cp "build/mate-panel-tests:$CP" dev.idroid.panel.PhoneDisplayTest
           java -cp "build/mate-panel-tests:$CP" dev.idroid.panel.CameraSelectionTest
+          java -cp "build/mate-panel-tests:$CP" dev.idroid.panel.CameraZoomObservationTest
           java -cp "build/mate-panel-tests:$CP" dev.idroid.panel.CameraYuvTest
           (cd build/mate-panel-apk && sha256sum Mate-Panel.apk > Mate-Panel.apk.sha256)
       - uses: actions/upload-artifact@v7
