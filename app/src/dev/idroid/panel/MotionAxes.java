@@ -94,6 +94,19 @@ final class MotionAxes {
         return held;
     }
 
+    /** UIDeviceOrientation 1..4 from gravity in the guest's portrait sensor frame. */
+    static int uprightFromGravity(float x, float y, float z, float g, int held) {
+        float xy2 = x * x + y * y, total = xy2 + z * z;
+        // Ignore acceleration spikes, non-finite samples and a phone nearly flat.
+        if (!(total >= 0.64f * g * g && total <= 1.44f * g * g) || xy2 < 0.25f * total)
+            return held;
+        float ax = Math.abs(x), ay = Math.abs(y);
+        // Keep the last turn around the diagonal so hand tremor cannot flip it.
+        if (ax > ay * 1.2f) return x > 0 ? 3 : 4;
+        if (ay > ax * 1.2f) return y > 0 ? 1 : 2;
+        return held;
+    }
+
     /**
      * Converts a screen-frame attitude quaternion `enu` ([x, y, z, w] in Android's ENU world
      * frame: +X East, +Y North, +Z Up) into iOS's 9-axis compass reference frame `nwu`

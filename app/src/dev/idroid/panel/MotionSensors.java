@@ -48,6 +48,7 @@ final class MotionSensors implements SensorEventListener {
     private final SensorManager manager;
     private final DisplayManager displayManager;
     private final PanelLink link;
+    private final boolean fixedPhonePanel;
     private final Sensor[] sensors = new Sensor[4];
     private final MotionAxes.RateGate[] gates = new MotionAxes.RateGate[4];
     private final AmbientLight light;
@@ -65,6 +66,7 @@ final class MotionSensors implements SensorEventListener {
     MotionSensors(Context context, PanelLink link) {
         this.context = context;
         this.link = link;
+        fixedPhonePanel = Device.current(context) == Device.PHONE;
         manager = (SensorManager) context.getSystemService(Context.SENSOR_SERVICE);
         displayManager = (DisplayManager) context.getSystemService(Context.DISPLAY_SERVICE);
         sensors[ACCELEROMETER] = manager.getDefaultSensor(Sensor.TYPE_ACCELEROMETER);
@@ -146,7 +148,8 @@ final class MotionSensors implements SensorEventListener {
             handler.removeCallbacks(pulseFollowup);
             reportOrientation = false;
             if (us != 0) {
-                // Display turns arrive directly. Only face-up/down needs the accelerometer.
+                // A phone keeps its host window fixed; gravity supplies all its turns.
+                // Other guests take upright turns from the display and flat poses here.
                 if (gravity != null)
                     manager.registerListener(orientation, gravity, Math.max(us, MotionAxes.IDLE_US), handler);
                 if (pendingResync && displayOrientation != 1) {
@@ -521,10 +524,10 @@ final class MotionSensors implements SensorEventListener {
 
     // Which way up, sent on change or refresh. UIDeviceOrientation's numbers: 1 portrait,
     // 2 upside down, 3 landscape with the top to the left, 4 to the right, 5 face up, 6 face
-    // down. Held up (gravity half or more in the screen's plane), follow the display.
+    // down. Upright phones use portrait-frame gravity; other guests follow the display.
     // Lying (0.9 g across the screen): face up or down. In between: what it was.
     private final Sensor gravity;
-    private int displayOrientation = 1;  // UIDeviceOrientation synced to Android's display rotation (1..4)
+    private int displayOrientation = 1;  // upright UIDeviceOrientation: phone gravity, otherwise display (1..4)
     private int flatOrientation;         // 0=upright, 5=face up, 6=face down (from gravity Z)
     private int held;  // what was sent last; 0: none since it was turned on
     private boolean reportOrientation;
@@ -556,6 +559,7 @@ final class MotionSensors implements SensorEventListener {
     }
 
     private void setDisplayQuarterTurnsOnHandler(int q) {
+        if (fixedPhonePanel) return; // its fixed host window must not overwrite physical orientation
         int orient;
         switch (q & 3) {
             case 1:  orient = 3; break;  // LandscapeLeft (90 deg CCW)
@@ -615,15 +619,24 @@ final class MotionSensors implements SensorEventListener {
     private final SensorEventListener orientation = new SensorEventListener() {
         @Override
         public void onSensorChanged(SensorEvent e) {
-            // Preserve UIDeviceOrientationFaceUp (5) and FaceDown (6) from gravity Z while
-            // returning to Android's display-derived orientation (1..4) whenever upright.
+            // Phone scenes and Camera controls follow the physical device even though
+            // the Android window and the guest framebuffer keep portrait geometry.
             if (micros[ORIENTATION] == 0) return;
+            int upright = displayOrientation;
+            if (fixedPhonePanel) {
+                int rot = cachedPortraitRotation;
+                upright = MotionAxes.uprightFromGravity(
+                        MotionAxes.remapX(rot, e.values[0], e.values[1]),
+                        MotionAxes.remapY(rot, e.values[0], e.values[1]),
+                        e.values[2], G, displayOrientation);
+            }
             int nextFlat = MotionAxes.flatFromGravity(e.values, G, flatOrientation);
-            boolean unchanged = nextFlat == flatOrientation;
+            boolean unchanged = nextFlat == flatOrientation && upright == displayOrientation;
             boolean forced = reportOrientation;
             if (unchanged && !forced) return;
             reportOrientation = false;
             flatOrientation = nextFlat;
+            displayOrientation = upright;
             // First touch refreshes the last turn unless gravity actually changed.
             int cur = unchanged && held == displayOrientation ? held : effectiveOrientation();
             if (micros[ORIENTATION] != 0 && (cur != held || forced)) {

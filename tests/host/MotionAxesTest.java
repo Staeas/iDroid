@@ -54,6 +54,26 @@ public final class MotionAxesTest {
         }
     }
 
+    private static void testPhoneOrientation() {
+        for (int held = 1; held <= 4; ++held) {
+            check(MotionAxes.uprightFromGravity(0, G, 0, G, held) == 1
+                            && MotionAxes.uprightFromGravity(0, -G, 0, G, held) == 2
+                            && MotionAxes.uprightFromGravity(G, 0, 0, G, held) == 3
+                            && MotionAxes.uprightFromGravity(-G, 0, 0, G, held) == 4,
+                    "physical phone turns independent of a fixed portrait host window " + held);
+            check(MotionAxes.uprightFromGravity(G * S2, G * S2, 0, G, held) == held
+                            && MotionAxes.uprightFromGravity(0, 0, G, G, held) == held
+                            && MotionAxes.uprightFromGravity(0, 0, -G, G, held) == held
+                            && MotionAxes.uprightFromGravity(1.3f * G, 0, 0, G, held) == held
+                            && MotionAxes.uprightFromGravity(Float.NaN, G, 0, G, held) == held
+                            && MotionAxes.uprightFromGravity(Float.POSITIVE_INFINITY, 0, 0, G, held) == held,
+                    "diagonal tremor, flat poses and invalid acceleration preserve upright state " + held);
+        }
+        check(MotionAxes.uprightFromGravity(MotionAxes.remapX(1, G, 0),
+                        MotionAxes.remapY(1, G, 0), 0, G, 3) == 1,
+                "landscape-natural sensor axes are remapped before phone orientation");
+    }
+
     private static long[] runGate(int us, long... millis) {
         MotionAxes.RateGate gate = new MotionAxes.RateGate();
         long count = 0, maxGap = 0, last = -1;
@@ -675,6 +695,7 @@ public final class MotionAxesTest {
     public static void main(String[] args) {
         testVectorRemap();
         testFlatFromGravity();
+        testPhoneOrientation();
         testIdleSampling();
         testUserAcceleration();
         testIdleFlush();

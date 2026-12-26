@@ -195,6 +195,7 @@ public final class MainActivity extends Activity {
     private boolean tv;
     private boolean watch;
     private boolean mac;
+    private boolean phone;
     private android.widget.FrameLayout macRoot;
     private int lastDensityDpi;
     private MacControls macControls;
@@ -409,7 +410,8 @@ public final class MainActivity extends Activity {
         maxVolume = Math.max(1, audio.getStreamMaxVolume(android.media.AudioManager.STREAM_MUSIC));
         sentVolume = getSharedPreferences("volume", MODE_PRIVATE).getFloat("sent", -1);
         Device device = Device.current(this);
-        if (device == Device.PHONE) {
+        phone = device == Device.PHONE;
+        if (phone) {
             // iOS already animates the controls/layout for its orientation events.
             // Android's screenshot rotation would animate the entire guest a second time,
             // including Camera's preview and the portrait-only Home Screen.
@@ -1049,6 +1051,10 @@ public final class MainActivity extends Activity {
 
     private void applyRequestedOrientation(int orientation) {
         if (watch || mac || isFinishing() || isDestroyed() || isInPictureInPictureMode()) return;
+        // An iPhone's framebuffer stays in its native portrait coordinates. Let
+        // iOS rotate its scenes/controls from gravity rather than resizing the
+        // Android surface and rotating that same picture back on every turn.
+        if (phone) orientation = android.content.pm.ActivityInfo.SCREEN_ORIENTATION_PORTRAIT;
         if (orientation != appliedOrientation) {
             appliedOrientation = orientation;
             panel.setPortraitLocked(orientation == android.content.pm.ActivityInfo.SCREEN_ORIENTATION_PORTRAIT);

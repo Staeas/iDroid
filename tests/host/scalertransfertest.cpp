@@ -25,6 +25,7 @@ struct Surface {
   bool exists = true;
 } source, destination;
 std::string access, diagnostics;
+std::vector<uint8_t> published;
 int failures;
 constexpr int32_t bad = static_cast<int32_t>(0xe00002c2), missing = static_cast<int32_t>(0xe00002f0),
                   unsupported = static_cast<int32_t>(0xe00002c7);
@@ -58,6 +59,7 @@ void reset(bool ten = false) {
   destination.bytes.assign(d.alloc_size, 42);
   access.clear();
   diagnostics.clear();
+  published.clear();
 }
 void put(std::string& request, size_t at, uint64_t value, size_t size = 8) {
   memcpy(request.data() + at, &value, size);
@@ -100,8 +102,17 @@ bool hold(uint32_t id, Props* props, void** bytes) {
   return true;
 }
 void unhold(uint32_t id) { --(id == 1 ? source : destination).holds; }
-void cpu_reads(uint32_t id) { expect(id == 1 && source.holds, "source retained across CPU read"); access += 'R'; }
-void cpu_writes(uint32_t id) { expect(id == 2 && destination.holds, "destination retained across CPU write"); access += 'W'; }
+void cpu_reads(uint32_t id) {
+  expect((id == 1 && source.holds) || (id == 2 && destination.holds), "surface retained across CPU access");
+  access += id == 1 ? 'R' : 'D';
+}
+void cpu_writes(uint32_t id) {
+  expect(id == 2 && destination.holds, "destination retained across CPU write publication");
+  // A GPU import may happen during the copy. Its dirty notification must see
+  // completed pixels, not the old cleared destination at writer entry.
+  published = destination.bytes;
+  access += 'W';
+}
 }  // namespace iosurface
 }  // namespace idroid
 
@@ -152,7 +163,8 @@ int main() {
           correct &= x >= 2 && x < 10 && y >= 1 && y < 7 ? got >= 254 : got == 42;
         }
     expect(correct, "crop/resize writes white only inside the destination rectangle");
-    expect(access == "RW", "CPU read/write dependencies precede the copy in order");
+    expect(published == destination.bytes, "GPU publication sees the completed copy, including untouched pixels");
+    expect(access == "RDW", "source and destination synchronize before the completed write is published");
     expect(!source.holds && !destination.holds, "successful transfer releases both holds");
   }
   return failures ? EXIT_FAILURE : EXIT_SUCCESS;

@@ -1724,6 +1724,8 @@ void cpu_reads(uint32_t id) {
 }
 
 void cpu_writes(uint32_t id) {
+  // Pixel stores must precede the host's new CPU generation and the unlock seed.
+  std::atomic_thread_fence(std::memory_order_release);
   Local l;
   if (!local(id, &l)) return;
   if (word(l, kStOnGpu)->load(std::memory_order_relaxed)) gpu::surface_lock(id, false);

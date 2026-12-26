@@ -105,6 +105,28 @@ The host detects four performance cores on this Kirin and places its frame threa
 on CPUs 4–7 through the existing CPU placement policy. This device's Android
 power HAL does not provide ADPF hint sessions.
 
+### Photos CPU write publication
+
+On `259142fd`, a full-size still in Photos was solid green while its thumbnails
+were correct. A read-only snapshot found ordinary nonzero luma and neutral chroma
+in its 780x1040 `444f` surface's shared RAM; the host's cached GPU surface still
+reported CPU generation 0 with no pending GPU writes. The original file and
+Photos caches were left intact.
+
+Kernel scaler and JPEG writes previously announced a CPU write before doing it.
+A GPU's first import during that interval can cache the old cleared pixels,
+without a later generation notifying it of completion. `iosurface::CpuWrite`
+now synchronizes destination contents at entry and publishes dirty state and the
+unlock seed at scope exit. Scaler, JPEG and software framebuffer writes use that
+scope while retaining their surface holds. No driver-specific rendering path or
+additional image copy is introduced.
+
+The transfer regression models a GPU cache snapshot at publication. The old
+implementation publishes the untouched destination; the new implementation
+publishes the completed NV12/P010 crop, including preserved pixels outside it.
+This test fails before the change and passes afterwards. Recovery of the actual
+Photos display remains a device validation item.
+
 ## Building
 
 `JimVulkan/mali-panvk` is pinned as `panvk` in `gpu/sources.lock` and built like Turnip by

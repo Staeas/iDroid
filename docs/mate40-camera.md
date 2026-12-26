@@ -159,3 +159,21 @@ Android's full-window screenshot animation otherwise spins Camera's preview and
 the portrait Home Screen even though iOS handles its own orientation events.
 Only the host transition is changed; orientation reports, panel geometry and
 iOS's own control/layout animations continue as before.
+
+The owner tested `259142fd`: startup and manual zoom work, and saved photos and
+video match preview. The trace nevertheless kept source zoom at 1 for all 120
+samples while UI/total zoom reached 3. This does **not** validate native source
+control: the observed UI path still bypasses it. The next build adds bounded
+supported-property/read/write counters to distinguish capability discovery from
+actual use. Physical routing remains disabled until that control path is proven.
+
+The same test removed the host rotation animation but exposed residual label
+flicker and black application content after turns. The phone guest now keeps the
+Android window and its panel in portrait coordinates. Gravity, remapped into the
+guest's portrait sensor frame, supplies upright UIDeviceOrientation independently
+of the host window, with a diagonal hysteresis band and the existing face-up/down
+handling. iOS retains responsibility for scene and Camera-control orientation;
+the Android auto-rotate preference is still synchronized to the guest's lock.
+Tablet and other guest display paths remain display-driven. The motion and lock
+state tests pass; physical orientation and the disappearance of black content
+still need the owner's device test after installing.

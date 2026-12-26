@@ -2848,7 +2848,7 @@ class Composer {
     Target& t = targets_[next_];
     if (!t.id && !make(&t)) return swap.surface;
     next_ = (next_ + 1) % kTargets;
-    iosurface::cpu_writes(t.id);
+    iosurface::CpuWrite write(t.id);
     bool first = true;
     for (const SwapLayer& l : swap.layers) {
       iosurface::Props lp;

@@ -220,7 +220,7 @@ int32_t encode(const std::string& in, std::vector<uint8_t>& out) {
     return kIOReturnBadArgument;
   }
   iosurface::cpu_reads(src_id);
-  iosurface::cpu_writes(dst_id);
+  iosurface::CpuWrite write(dst_id);
   const uint64_t t0 = now_us();
   const size_t n = jpeg::encode_jpeg(surf, opt, dest, cap);
   if (first_log < 4) {
@@ -301,7 +301,7 @@ int32_t decode(const std::string& in, std::vector<uint8_t>& out) {
     return kIOReturnBadArgument;
   }
   iosurface::cpu_reads(src_id);
-  iosurface::cpu_writes(dst_id);
+  iosurface::CpuWrite write(dst_id);
   const uint64_t t0 = now_us();
   uint32_t jw = 0, jh = 0;
   const bool ok = jpeg::decode_jpeg(src.base + src_off, len, surf, &jw, &jh);

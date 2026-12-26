@@ -23,6 +23,7 @@
 
 extern bool cameraEncoderStarting(void);
 extern void IDroidCameraTraceSourceZoom(double requested, double applied);
+extern void IDroidCameraTraceSourceControl(unsigned operation);
 
 #define TORCH_DEVICE "/dev/idroid-torch"
 #define TORCH_REQUEST_MAGIC 0x52544449u /* 'IDTR' */
@@ -313,6 +314,7 @@ static int stream_copy(CFTypeRef o, CFStringRef k, CFAllocatorRef a,
   struct StreamState *state = CMBaseObjectGetDerivedStorage(o);
   if (CFEqual(k, CFSTR("CMIOVideoZoomFactor"))) {
     if (!source_zoom_supported(state)) return -12784;
+    IDroidCameraTraceSourceControl(1);
     pthread_mutex_lock(&state->lock);
     double zoom = state->appliedSourceZoom;
     pthread_mutex_unlock(&state->lock);
@@ -368,8 +370,10 @@ static int stream_copy(CFTypeRef o, CFStringRef k, CFAllocatorRef a,
       props[@"TorchLevel"] = [NSDictionary dictionary];
     props[@"StillImageCaptureNow"] = [NSDictionary dictionary];
     props[@"SupportedFormatsArray"] = [NSDictionary dictionary];
-    if (source_zoom_supported(state))
+    if (source_zoom_supported(state)) {
+      IDroidCameraTraceSourceControl(0);
       props[@"CMIOVideoZoomFactor"] = [NSDictionary dictionary];
+    }
     *out = CFRetain((CFTypeRef)props);
     return 0;
   }
@@ -413,6 +417,7 @@ static int set(CFTypeRef o, CFStringRef k, CFTypeRef v) {
     return torch_set_level(state, v);
   if (CFEqual(k, CFSTR("CMIOVideoZoomFactor"))) {
     if (!source_zoom_supported(state)) return -12784;
+    IDroidCameraTraceSourceControl(2);
     if (!v || CFGetTypeID(v) != CFNumberGetTypeID()) return -12780;
     double zoom;
     if (!CFNumberGetValue((CFNumberRef)v, kCFNumberDoubleType, &zoom) ||

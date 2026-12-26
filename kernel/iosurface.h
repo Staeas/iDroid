@@ -88,9 +88,23 @@ bool ram_pixels(uint32_t id, uint64_t base, uint64_t length, uint64_t* at);
 // Before this process reads the pixels of surface `id` without a lock of the client's (the
 // panel link's scan of the front buffer): they hold what the GPU drew.
 void cpu_reads(uint32_t id);
-// Before this process writes the pixels of surface `id` without a lock of the client's (the
-// scaler's copy into it): the GPU reads them at its next use, and the seed changes as at a
-// writer's unlock.
+// Publish a completed kernel CPU write: invalidate the GPU's copy and change the seed as
+// at a writer's unlock. CpuWrite synchronizes old pixels first and publishes on scope exit.
 void cpu_writes(uint32_t id);
+
+// The caller owns the write interval and keeps the surface held throughout the scope.
+// Publishing only after the write also
+// covers a first GPU import racing a CPU scaler/decoder: an entry-time notification can
+// precede that import, leaving its cache at generation zero with the old cleared pixels.
+class CpuWrite {
+ public:
+  explicit CpuWrite(uint32_t id) : id_(id) { cpu_reads(id_); }
+  ~CpuWrite() { cpu_writes(id_); }
+  CpuWrite(const CpuWrite&) = delete;
+  CpuWrite& operator=(const CpuWrite&) = delete;
+
+ private:
+  uint32_t id_;
+};
 
 }  // namespace idroid::iosurface

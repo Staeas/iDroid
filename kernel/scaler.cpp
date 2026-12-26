@@ -723,7 +723,7 @@ int32_t transfer(const std::string& in) {
 
   const uint64_t t0 = log_on(Log::kMissing) ? now_us() : 0;
   iosurface::cpu_reads(s.id);
-  iosurface::cpu_writes(d.id);
+  iosurface::CpuWrite write(d.id);
   copy(s.p, s.base, from, d.p, d.base, to, transform);
   ILOG(kMissing, "scaler: %ux%u %s [%g %g %g %g] -> %ux%u %s [%u %u %u %u] transform %u: %llu us",
        unsigned(s.p.width), unsigned(s.p.height), code(s.p.pixel_format).s, from.x, from.y, from.w, from.h,

@@ -44,6 +44,8 @@ on:
       - 'tests/host/jpegtest.cpp'
       - 'tests/host/scalertest.cpp'
       - 'tests/host/camerasourcezoomtest.c'
+      - 'tests/host/scalertransfertest.cpp'
+      - 'tests/host/MotionAxesTest.java'
   push:
     branches: [main]
     paths:
@@ -63,6 +65,8 @@ on:
       - 'tests/host/jpegtest.cpp'
       - 'tests/host/scalertest.cpp'
       - 'tests/host/camerasourcezoomtest.c'
+      - 'tests/host/scalertransfertest.cpp'
+      - 'tests/host/MotionAxesTest.java'
 
 permissions:
   contents: read
@@ -163,6 +167,8 @@ jobs:
           mkdir -p build
           c++ -std=gnu++20 -O2 -pthread kernel/scaler.cpp kernel/log.cpp tests/host/scalertest.cpp -o build/scalertest
           build/scalertest
+          c++ -std=gnu++20 -O2 -pthread tests/host/scalertransfertest.cpp kernel/scaler.cpp -o build/scalertransfertest
+          build/scalertransfertest
 
   apk:
     needs: [camera-kept, camera-provider]
@@ -272,9 +278,10 @@ jobs:
           javac --release 8 -Xlint:-options -cp "$CP" -d build/mate-panel-tests \
             tests/android/GpuDriverTest.java tests/android/PhoneDisplayTest.java \
             tests/android/CameraSelectionTest.java tests/android/CameraYuvTest.java \
-            tests/android/CameraZoomObservationTest.java
+            tests/android/CameraZoomObservationTest.java tests/host/MotionAxesTest.java
           java -cp "build/mate-panel-tests:$CP" dev.idroid.panel.GpuDriverTest
           java -cp "build/mate-panel-tests:$CP" dev.idroid.panel.PhoneDisplayTest
+          java -cp "build/mate-panel-tests:$CP" dev.idroid.panel.MotionAxesTest
           java -cp "build/mate-panel-tests:$CP" dev.idroid.panel.CameraSelectionTest
           java -cp "build/mate-panel-tests:$CP" dev.idroid.panel.CameraZoomObservationTest
           java -cp "build/mate-panel-tests:$CP" dev.idroid.panel.CameraYuvTest
