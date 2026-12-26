@@ -103,6 +103,9 @@ jobs:
           c++ -std=gnu++20 -O2 -pthread -ffunction-sections -fdata-sections -Wl,--gc-sections \
             tests/host/keventdeletetest.cpp -o build/keventdeletetest
           build/keventdeletetest
+          c++ -std=gnu++20 -O2 -pthread -ffunction-sections -fdata-sections -Wl,--gc-sections \
+            tests/host/keventactivetest.cpp -o build/keventactivetest
+          build/keventactivetest
 
   scaler:
     runs-on: ubuntu-24.04-arm

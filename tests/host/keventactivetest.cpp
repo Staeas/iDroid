@@ -42,6 +42,7 @@ int create_host_thread(pthread_t* t, const pthread_attr_t* attr, void* (*main)(v
 }
 
 namespace shm {
+void wake_all(std::atomic<uint32_t>*) {}
 bool wait(std::atomic<uint32_t>*, uint32_t, int64_t, bool*) { return false; }
 }  // namespace shm
 
@@ -66,6 +67,7 @@ void necp_route_tick() {}
 }  // namespace trap
 
 namespace proc {
+MemoryPressure memory_pressure() { return {80, false}; }
 int32_t self_pid() { return 1; }
 std::atomic<uint32_t>* events_word() { return nullptr; }
 bool poll_children() { return false; }
