@@ -477,12 +477,16 @@ final class Gpu {
 
     static void addMatePanvkOptions(List<String> command, Device device, Attempt attempt, String fingerprint) {
         // The original render-pass path draws selected Liquid Glass and Camera
-        // controls magenta on this Mate 40 Pro+ build. Keep the workaround scoped
-        // to the tested PanVK compositor.
+        // controls magenta on this Mate 40 Pro+ build. PanVK's pipeline-library
+        // path also returns zero texels in fragment reads: black rotated frames
+        // and green YCbCr photos. Monolithic GPU pipelines pass both pixel tests
+        // (docs/gpu/mali-panvk.md). Keep both workarounds on the tested compositor.
         if (device == Device.PHONE && MATE40_PANVK_BUILD.equals(fingerprint)
                 && attempt.driver == Driver.PANVK
-                && (attempt.probe == Probe.YES || attempt.probe == Probe.EXPERIMENTAL))
-            Collections.addAll(command, "--env", "M2V_PANVK_TWO_SUBPASSES=1");
+                && (attempt.probe == Probe.YES || attempt.probe == Probe.EXPERIMENTAL)) {
+            Collections.addAll(command, "--env", "M2V_PANVK_TWO_SUBPASSES=1",
+                    "--env", "IDROID_VULKAN_HIDE_EXTENSIONS=VK_EXT_graphics_pipeline_library");
+        }
     }
 
     /** Without the attempts that leave iOS drawn on the CPU (a host for the wallpapers alone), unless allowed. */

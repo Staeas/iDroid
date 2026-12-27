@@ -527,12 +527,18 @@ public class GpuDriverTest {
 
         List<String> options = new java.util.ArrayList<>();
         Gpu.addMatePanvkOptions(options, Device.PHONE, phone.get(0), build);
-        if (!options.equals(Arrays.asList("--env", "M2V_PANVK_TWO_SUBPASSES=1")))
-            throw new AssertionError("tested Mate PanVK compositor needs the two-subpass path");
+        if (!options.equals(Arrays.asList("--env", "M2V_PANVK_TWO_SUBPASSES=1",
+                "--env", "IDROID_VULKAN_HIDE_EXTENSIONS=VK_EXT_graphics_pipeline_library")))
+            throw new AssertionError("tested Mate PanVK compositor needs two subpasses and monolithic pipelines");
         options.clear();
         Gpu.addMatePanvkOptions(options, Device.PHONE, phone.get(0), build + "-ota");
         Gpu.addMatePanvkOptions(options, Device.PHONE, phone.get(1), build);
         Gpu.addMatePanvkOptions(options, Device.PAD, phone.get(0), build);
+        Gpu.addMatePanvkOptions(options, Device.WATCH, phone.get(0), build);
+        Gpu.addMatePanvkOptions(options, Device.PHONE,
+                new Gpu.Attempt(Gpu.Driver.PANVK, true, false, Gpu.Probe.SERVICES), build);
+        Gpu.addMatePanvkOptions(options, Device.PHONE,
+                new Gpu.Attempt(Gpu.Driver.TURNIP, false, false, Gpu.Probe.YES), build);
         if (!options.isEmpty()) throw new AssertionError("unexpected PanVK workarounds");
 
         List<Gpu.Attempt> system = Gpu.attempts(Device.PHONE, drivers, true, false);

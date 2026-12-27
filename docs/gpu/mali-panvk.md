@@ -105,6 +105,51 @@ The host detects four performance cores on this Kirin and places its frame threa
 on CPUs 4–7 through the existing CPU placement policy. This device's Android
 power HAL does not provide ADPF hint sessions.
 
+### Fragment reads through graphics pipeline libraries
+
+On the NOP-AN00 / Huawei `103.0.0.163C00`, PanVK reports driver version
+`0x06863063` and enables graphics pipeline libraries. With the v0.12.0
+runtime, a fragment texture read through this path returns zero texels even
+though querying the texture's dimensions and copying its pixels to a CPU buffer
+both give correct results. This affects the bundle's own surface-turn shader:
+backboardd renders the landscape frame but stores a black portrait scanout.
+It also turns an ordinary `444f` still green when the compositor converts the
+zero luma and chroma to RGB. The original photograph remains intact.
+
+A standalone guest test used the installed bundle's own turn shader, patterned
+64x96 BGRA IOSurfaces, an owned BGRA texture and a neutral `444f` surface read
+through `MTLPixelFormatYCBCR8_444_2P` (503). Each of the four turn directions,
+the owned texture and the photo conversion had 6,144 incorrect pixels with
+graphics pipeline libraries enabled. Keeping the same binaries and driver but
+hiding `VK_EXT_graphics_pipeline_library` made all six cases pass with zero
+incorrect pixels. The two-subpass attachment-read fix remained enabled.
+A direct Vulkan test of the translated fragment shader also read correct pixels;
+this evidence isolates the pipeline-library path, rather than a general texture
+read or CPU publication failure.
+
+`Gpu.addMatePanvkOptions` therefore hides that optional extension for the existing
+verified phone/PanVK profile. metal2vulkan selects its normal monolithic Vulkan
+pipelines; Metal, GPU rendering, the direct display link and the two-subpass
+Liquid Glass fix remain active. Pipeline compilation may take longer without
+fast linking. Other Android builds, device identities and drivers retain their
+usual capabilities. User-supplied `gpu-host.args` follow the profile as before.
+Retest an updated PanVK/runtime before widening or removing this restriction.
+
+`metalsurf` also checks fragment reads from a padded `444f` surface after two
+CPU writes (luma 80 and 160 with neutral chroma). The isolated photo regression
+returned 6,144/6,144 wrong pixels at both levels before the extension filter,
+and 0/6,144 afterwards. It can be run with the normal guest shader library:
+
+```sh
+IDROID_TARGET=app BUNDLE=keep scripts/test-gpu.sh /usr/local/bin/metalsurf
+# Add --env IDROID_VULKAN_HIDE_EXTENSIONS=VK_EXT_graphics_pipeline_library
+# to HOST_FLAGS to compare the monolithic path on an affected driver.
+```
+
+The installed Photos UI and rotation transition still need validation after
+installing the APK carrying the new startup profile. These isolated tests do
+not replace that final device check.
+
 ### Photos CPU write publication
 
 On `259142fd`, a full-size still in Photos was solid green while its thumbnails
@@ -125,7 +170,10 @@ The transfer regression models a GPU cache snapshot at publication. The old
 implementation publishes the untouched destination; the new implementation
 publishes the completed NV12/P010 crop, including preserved pixels outside it.
 This test fails before the change and passes afterwards. Recovery of the actual
-Photos display remains a device validation item.
+Photos display did not recover with this change alone in `0.12.0-47`.
+Generation 0 can also be legitimate when the CPU finished writing before the
+first GPU registration. The pipeline-library comparison above reproduces the
+remaining green display independently of CPU publication timing.
 
 ## Building
 
