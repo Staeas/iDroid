@@ -22,7 +22,8 @@
 #include "source-zoom.h"
 
 extern bool cameraEncoderStarting(void);
-extern void IDroidCameraTraceSourceZoom(double requested, double applied);
+extern void IDroidCameraTraceSourceZoom(double requested, double applied,
+                                        unsigned ispWrites, unsigned cmioWrites);
 
 #define TORCH_DEVICE "/dev/idroid-torch"
 #define TORCH_REQUEST_MAGIC 0x52544449u /* 'IDTR' */
@@ -60,7 +61,8 @@ struct StreamState {
   bool outputsChanged;
   int width, height;
   bool front;
-  double requestedSourceZoom, appliedSourceZoom; /* stream lock; CMIOVideoZoomFactor */
+  double requestedSourceZoom, appliedSourceZoom; /* stream lock; source zoom properties */
+  unsigned ispZoomWrites, cmioZoomWrites;
   double stillSourceZoom[16]; /* shutter order; a delayed still keeps its requested field of view */
   unsigned stillZoomHead, stillZoomCount;
   /* The kernel device the stream opens (its byte to the app: 5 back, 6 ultra wide, 7 front),
@@ -299,11 +301,16 @@ static int torch_set_level(struct StreamState *state, CFTypeRef v) {
   return 0;
 }
 
-// CMIOVideoZoomFactor is the numeric source-zoom interface observed at the
-// BWFigVideoCaptureStream boundary on 24B156 (see docs/mate40-camera.md).
+// 24B156's built-in ISP control checks/writes ZoomFactor, while the separate
+// BWFigVideoCaptureStream CMIO interface uses CMIOVideoZoomFactor. Both refer to
+// the same numeric source crop here (see docs/mate40-camera.md).
 // Start with the Back Camera port. Front/ultra-wide keep their existing path.
 static bool source_zoom_supported(struct StreamState *state) {
   return !state->front && state->port && CFEqual(state->port, CFSTR("PortTypeBack"));
+}
+
+static bool source_zoom_property(CFStringRef key) {
+  return CFEqual(key, CFSTR("ZoomFactor")) || CFEqual(key, CFSTR("CMIOVideoZoomFactor"));
 }
 
 static int stream_copy(CFTypeRef o, CFStringRef k, CFAllocatorRef a,
@@ -311,7 +318,7 @@ static int stream_copy(CFTypeRef o, CFStringRef k, CFAllocatorRef a,
   (void)a;
   *out = NULL;
   struct StreamState *state = CMBaseObjectGetDerivedStorage(o);
-  if (CFEqual(k, CFSTR("CMIOVideoZoomFactor"))) {
+  if (source_zoom_property(k)) {
     if (!source_zoom_supported(state)) return -12784;
     pthread_mutex_lock(&state->lock);
     double zoom = state->appliedSourceZoom;
@@ -368,8 +375,10 @@ static int stream_copy(CFTypeRef o, CFStringRef k, CFAllocatorRef a,
       props[@"TorchLevel"] = [NSDictionary dictionary];
     props[@"StillImageCaptureNow"] = [NSDictionary dictionary];
     props[@"SupportedFormatsArray"] = [NSDictionary dictionary];
-    if (source_zoom_supported(state))
+    if (source_zoom_supported(state)) {
+      props[@"ZoomFactor"] = [NSDictionary dictionary];
       props[@"CMIOVideoZoomFactor"] = [NSDictionary dictionary];
+    }
     *out = CFRetain((CFTypeRef)props);
     return 0;
   }
@@ -411,7 +420,7 @@ static int set(CFTypeRef o, CFStringRef k, CFTypeRef v) {
   struct StreamState *state = CMBaseObjectGetDerivedStorage(o);
   if (CFEqual(k, CFSTR("TorchLevel")))
     return torch_set_level(state, v);
-  if (CFEqual(k, CFSTR("CMIOVideoZoomFactor"))) {
+  if (source_zoom_property(k)) {
     if (!source_zoom_supported(state)) return -12784;
     if (!v || CFGetTypeID(v) != CFNumberGetTypeID()) return -12780;
     double zoom;
@@ -419,6 +428,8 @@ static int set(CFTypeRef o, CFStringRef k, CFTypeRef v) {
         !camera_source_zoom_valid(zoom)) return -12780;
     pthread_mutex_lock(&state->lock);
     state->requestedSourceZoom = zoom;
+    if (CFEqual(k, CFSTR("ZoomFactor"))) ++state->ispZoomWrites;
+    else ++state->cmioZoomWrites;
     pthread_mutex_unlock(&state->lock);
     return 0;
   }
@@ -665,17 +676,26 @@ static void pump(CFTypeRef stream, int fd, uint64_t session, CFStringRef port) {
           CVBufferSetAttachment(pixel, kCVImageBufferYCbCrMatrixKey,
                                 kCVImageBufferYCbCrMatrix_ITU_R_601_4,
                                 kCVAttachmentMode_ShouldPropagate);
-          CVBufferSetAttachment(pixel, CFSTR("MetadataDictionary"),
-                                (CFTypeRef) @{@"PortType" : (NSString *)port},
+          NSMutableDictionary *metadata = [NSMutableDictionary dictionaryWithObject:(id)port
+                                                                            forKey:@"PortType"];
+          if (source_zoom_supported(state)) {
+            struct CameraSourceRect rect = camera_source_rect(
+                frameWidth, frameHeight, CVPixelBufferGetWidth(pixel),
+                CVPixelBufferGetHeight(pixel), sourceZoom);
+            metadata[@"FinalCropRect"] = @{@"X": @(rect.x), @"Y": @(rect.y),
+                                          @"Width": @(rect.width), @"Height": @(rect.height)};
+          }
+          CVBufferSetAttachment(pixel, CFSTR("MetadataDictionary"), (CFTypeRef)metadata,
                                 kCVAttachmentMode_ShouldPropagate);
           // Report the zoom applied to live output, not merely queued by a
           // setter. A delayed still must not roll back the live zoom readback.
           if (tag == 0) {
             pthread_mutex_lock(&state->lock);
             state->appliedSourceZoom = sourceZoom;
+            unsigned ispWrites = state->ispZoomWrites, cmioWrites = state->cmioZoomWrites;
             pthread_mutex_unlock(&state->lock);
             if (source_zoom_supported(state))
-              IDroidCameraTraceSourceZoom(sourceZoom, sourceZoom);
+              IDroidCameraTraceSourceZoom(sourceZoom, sourceZoom, ispWrites, cmioWrites);
           }
           emit(pixel, pts);
           if (output == outputs.firstObject)

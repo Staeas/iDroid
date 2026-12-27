@@ -21,12 +21,16 @@ static bool attempted;
 static unsigned lines, samples;
 static double lastTime;
 static double requestedSourceZoom, appliedSourceZoom;
+static unsigned ispZoomWrites, cmioZoomWrites;
 
 // Observation only: do not make the capture thread wait for logging.
-void IDroidCameraTraceSourceZoom(double requested, double applied) {
+void IDroidCameraTraceSourceZoom(double requested, double applied,
+                                unsigned ispWrites, unsigned cmioWrites) {
   if (pthread_mutex_trylock(&lock)) return;
   requestedSourceZoom = requested;
   appliedSourceZoom = applied;
+  ispZoomWrites = ispWrites;
+  cmioZoomWrites = cmioWrites;
   pthread_mutex_unlock(&lock);
 }
 
@@ -142,7 +146,7 @@ void IDroidCameraTraceSample(CMSampleBufferRef sample) {
       attempted = true;
       logFile = fopen("/var/mobile/Media/mate-camera-zoom.log", "w");
       if (logFile) {
-        fputs("Mate camera graph trace v3 (source zoom)\n", logFile);
+        fputs("Mate camera graph trace v4 (ISP source zoom)\n", logFile);
         inventory();
       }
     }
@@ -153,7 +157,8 @@ void IDroidCameraTraceSample(CMSampleBufferRef sample) {
       lastTime = seconds;
       ++samples;
       observeZoom(sample, samples);
-      fprintf(logFile, "source requested %.6f applied %.6f\n", requestedSourceZoom, appliedSourceZoom);
+      fprintf(logFile, "source requested %.6f applied %.6f writes ISP %u CMIO %u\n",
+              requestedSourceZoom, appliedSourceZoom, ispZoomWrites, cmioZoomWrites);
       ++lines;
       CVPixelBufferRef image = CMSampleBufferGetImageBuffer(sample);
       fprintf(logFile, "sample %u pts %.6f image %zu %zu\n", samples,

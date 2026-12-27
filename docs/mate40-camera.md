@@ -170,6 +170,48 @@ repair build keeps the exact provider sources tested on `259142fd`, whose matchi
 cached component is available. Existing UI/total/source observations remain.
 Physical routing remains disabled until that control path is proven.
 
+## Built-in ISP zoom control (after the display repair)
+
+The owner confirmed that `df067bf1` fixes landscape black screens and green
+full-size Photos images, with Live Photo playback intact. Read-only call tracing
+on that build then observed native `BWFigVideoCaptureDevice.setISPZoomFactor:totalZoomFactor:`
+receiving **2.13320589 for both arguments** during a real zoom-dial gesture.
+Its device-level CMIO-support flag was already true. Thus advertising
+`CMIOVideoZoomFactor` had been discovered; a missing discovery check was not the
+remaining problem.
+
+The built-in ISP request path separately checks the stream's supported-property
+dictionary for **ZoomFactor** before forwarding a numeric value through
+`setProperty:value:`. That property was absent from our provider. This explains
+why the graph could calculate source zoom while the provider remained at 1.
+These names and value types were observed at the installed firmware's interface;
+no firmware implementation is included here.
+
+The provider now accepts and advertises `ZoomFactor` on the existing Back Camera
+stream. It aliases the same validated, frame-snapshotted source crop as
+`CMIOVideoZoomFactor`. Each emitted back-camera frame also describes its applied
+crop in `MetadataDictionary/FinalCropRect` (`X`, `Y`, `Width`, `Height`). The
+firmware's consumer uses a unit rectangle by default; its width and height are
+normalized. The provider reports the actual even-pixel crop relative to its
+unzoomed aspect crop, including separate preview/still input dimensions. This
+feedback is needed for downstream crop compensation; a number reported only by
+the property getter cannot describe a delayed still. The existing shutter-time
+snapshot remains attached to that still's pixels and crop metadata.
+
+Trace v4 retains the first-minute sampling limit and adds separate ISP/CMIO write
+counters. After installing, open Camera and exercise **1x -> 2x -> 5x -> 1x**
+during the first minute, then compare a still and a short recording with preview.
+Verify that ISP writes increase, applied source zoom changes, downstream cropping
+accounts for the reported source crop, and returning to 1x restores framing.
+These are device validation items, not verified outcomes of host geometry tests.
+Automatic physical routing remains disabled in this build while this missing
+native control contract is validated.
+
+The camera-provider CI job now uses `macos-15` (Apple Silicon), with a distinct
+cache key. Its script cross-compiles arm64e with the iOS SDK and has no Intel-host
+dependency. This removes the previously stalled Intel runner from this build's
+critical path; it does not guarantee runner queue times.
+
 The same test removed the host rotation animation but exposed residual label
 flicker and black application content after turns. The phone guest now keeps the
 Android window and its panel in portrait coordinates. Gravity, remapped into the

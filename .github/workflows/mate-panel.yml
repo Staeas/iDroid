@@ -87,7 +87,7 @@ jobs:
         with:
           ref: ${{ inputs.ref || github.sha }}
       - id: key
-        run: echo "key=mate-camera-graph-v2-macos15-intel-${{ hashFiles('guest/camera/**', 'scripts/build-camera.sh') }}" >> "$GITHUB_OUTPUT"
+        run: echo "key=mate-camera-graph-v3-macos15-arm64-${{ hashFiles('guest/camera/**', 'scripts/build-camera.sh') }}" >> "$GITHUB_OUTPUT"
       - uses: actions/cache/restore@v6
         id: cache
         with:
@@ -98,7 +98,7 @@ jobs:
   camera-provider:
     needs: camera-kept
     if: needs.camera-kept.outputs.hit != 'true'
-    runs-on: macos-15-intel
+    runs-on: macos-15
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v7

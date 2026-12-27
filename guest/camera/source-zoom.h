@@ -9,6 +9,7 @@
 // Crop before filling Fig's output pools so preview, recording and stills share
 // source zoom. NV12's CbCr pairs require even crop dimensions and origins.
 struct CameraSourceCrop { size_t left, top, width, height; };
+struct CameraSourceRect { double x, y, width, height; };
 
 static inline bool camera_source_zoom_valid(double zoom) {
   return isfinite(zoom) && zoom >= 1.0 && zoom <= 16.0;
@@ -33,4 +34,20 @@ static inline struct CameraSourceCrop camera_source_crop(size_t width, size_t he
   crop.left = ((width - crop.width) / 2) & ~(size_t)1;
   crop.top = ((height - crop.height) / 2) & ~(size_t)1;
   return crop;
+}
+
+// Fig's FinalCropRect is normalized to the unzoomed output's field of view.
+// Describe the crop actually used, including NV12 rounding, so downstream nodes
+// can apply only the remaining zoom. The initial aspect-ratio crop is unchanged.
+static inline struct CameraSourceRect camera_source_rect(size_t width, size_t height,
+                                                         size_t dstWidth, size_t dstHeight,
+                                                         double zoom) {
+  struct CameraSourceCrop base = camera_source_crop(width, height, dstWidth, dstHeight, 1);
+  struct CameraSourceCrop crop = camera_source_crop(width, height, dstWidth, dstHeight, zoom);
+  if (!base.width || !base.height || !crop.width || !crop.height)
+    return (struct CameraSourceRect){0};
+  return (struct CameraSourceRect){
+      (double)(crop.left - base.left) / base.width,
+      (double)(crop.top - base.top) / base.height,
+      (double)crop.width / base.width, (double)crop.height / base.height};
 }
