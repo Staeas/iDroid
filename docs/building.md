@@ -139,6 +139,13 @@ The camera provider is cached by source hash. A cache hit intentionally skips
 The release condition uses an explicit status function and checks the four
 required jobs individually, so successful cached builds still sign and publish.
 
+Camera builds default to the `macos-15-intel` runner after repeated ARM runner
+provisioning failures. Manual runs expose a `camera_runner` choice; reusable
+callers can also supply it. The selected runner is included in the camera cache
+key. Both Intel and ARM hosts cross-compile the same arm64e iOS target, and the
+workflow verifies its architecture and ad hoc signature before uploading it.
+Changing runners can avoid an unavailable pool, but cannot guarantee queue times.
+
 Mate Panel keeps its own Android package ID and signing key. An update signed
 with the same key installs over Mate Panel and retains its app data and prepared
 iOS firmware; installing the official iDroid package is a separate operation.

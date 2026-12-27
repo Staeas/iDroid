@@ -247,10 +247,14 @@ remove the diagnostic once the faulty program is identified. After installing,
 open More, enter Edit, cancel editing, then dismiss More. No customization or
 photo/video deletion is needed for this comparison.
 
-The camera-provider CI job now uses `macos-15` (Apple Silicon), with a distinct
-cache key. Its script cross-compiles arm64e with the iOS SDK and has no Intel-host
-dependency. This removes the previously stalled Intel runner from this build's
-critical path; it does not guarantee runner queue times.
+The camera-provider CI job initially moved to `macos-15` (Apple Silicon) after
+an Intel queue stall. Run 52117855916 then failed twice before any build step:
+GitHub reported that no hosted runner acquired the job and annotated ARM pool
+capacity constraints. The default is now `macos-15-intel`, with a `camera_runner`
+input for manual and reusable runs and a cache key scoped to that runner. Both
+host architectures cross-compile arm64e with the iOS SDK; the workflow verifies
+the output architecture and signature. This offers another runner pool without
+changing camera behavior, but it does not guarantee queue times.
 
 The same test removed the host rotation animation but exposed residual label
 flicker and black application content after turns. The phone guest now keeps the

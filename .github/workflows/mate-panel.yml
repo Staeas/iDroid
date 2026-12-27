@@ -4,12 +4,25 @@ name: Mate Panel APK
 on:
   workflow_dispatch:
     inputs:
+      camera_runner:
+        description: macOS runner for the iOS camera provider (change if a pool is unavailable)
+        type: choice
+        options:
+          - macos-15-intel
+          - macos-15
+          - macos-26
+        default: macos-15-intel
       publish_release:
         description: Publish a GitHub Release with the built APK
         type: boolean
         default: true
   workflow_call:
     inputs:
+      camera_runner:
+        description: macOS runner for the iOS camera provider
+        type: string
+        required: false
+        default: macos-15-intel
       base:
         description: Base commit for source hygiene checks
         type: string
@@ -87,7 +100,9 @@ jobs:
         with:
           ref: ${{ inputs.ref || github.sha }}
       - id: key
-        run: echo "key=mate-camera-graph-v3-macos15-arm64-${{ hashFiles('guest/camera/**', 'scripts/build-camera.sh') }}" >> "$GITHUB_OUTPUT"
+        env:
+          CAMERA_RUNNER: ${{ inputs.camera_runner || 'macos-15-intel' }}
+        run: echo "key=mate-camera-graph-v3-${CAMERA_RUNNER}-${{ hashFiles('guest/camera/**', 'scripts/build-camera.sh') }}" >> "$GITHUB_OUTPUT"
       - uses: actions/cache/restore@v6
         id: cache
         with:
@@ -98,7 +113,9 @@ jobs:
   camera-provider:
     needs: camera-kept
     if: needs.camera-kept.outputs.hit != 'true'
-    runs-on: macos-15
+    # Cross-compilation targets arm64e regardless of the build machine's CPU.
+    # The ARM pool repeatedly failed provisioning before any step could start.
+    runs-on: ${{ inputs.camera_runner || 'macos-15-intel' }}
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v7
@@ -106,8 +123,11 @@ jobs:
           ref: ${{ inputs.ref || github.sha }}
       - name: Build the camera provider with capture-graph observation
         run: |
+          uname -m
           xcrun --sdk iphoneos --show-sdk-version
           scripts/build-camera.sh
+          xcrun lipo -verify_arch arm64e build/camera/ISP.mediacapture
+          codesign --verify build/camera/ISP.mediacapture
       - uses: actions/upload-artifact@v7
         with:
           name: Mate-Camera-Provider
