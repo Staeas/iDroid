@@ -485,7 +485,10 @@ final class Gpu {
                 && attempt.driver == Driver.PANVK
                 && (attempt.probe == Probe.YES || attempt.probe == Probe.EXPERIMENTAL)) {
             Collections.addAll(command, "--env", "M2V_PANVK_TWO_SUBPASSES=1",
-                    "--env", "IDROID_VULKAN_HIDE_EXTENSIONS=VK_EXT_graphics_pipeline_library");
+                    "--env", "IDROID_VULKAN_HIDE_EXTENSIONS=VK_EXT_graphics_pipeline_library",
+                    // Temporary menu diagnostic: retain pipeline IDs and shader
+                    // entry names from boot, without tracing per-frame draws.
+                    "--trace-pipelines");
         }
     }
 

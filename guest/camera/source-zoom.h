@@ -10,9 +10,10 @@
 // source zoom. NV12's CbCr pairs require even crop dimensions and origins.
 struct CameraSourceCrop { size_t left, top, width, height; };
 struct CameraSourceRect { double x, y, width, height; };
+enum { CAMERA_SOURCE_MAX_ZOOM = 16 };
 
 static inline bool camera_source_zoom_valid(double zoom) {
-  return isfinite(zoom) && zoom >= 1.0 && zoom <= 16.0;
+  return isfinite(zoom) && zoom >= 1.0 && zoom <= CAMERA_SOURCE_MAX_ZOOM;
 }
 
 static inline struct CameraSourceCrop camera_source_crop(size_t width, size_t height,

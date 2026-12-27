@@ -318,6 +318,13 @@ static int stream_copy(CFTypeRef o, CFStringRef k, CFAllocatorRef a,
   (void)a;
   *out = NULL;
   struct StreamState *state = CMBaseObjectGetDerivedStorage(o);
+  // BWFigVideoCaptureDevice reads this supported stream property to bound ISP
+  // requests. Omitting it silently caps an otherwise working ZoomFactor at 1.
+  if (CFEqual(k, CFSTR("MaxZoomFactor"))) {
+    if (!source_zoom_supported(state)) return -12784;
+    *out = CFRetain((CFTypeRef)@(CAMERA_SOURCE_MAX_ZOOM));
+    return 0;
+  }
   if (source_zoom_property(k)) {
     if (!source_zoom_supported(state)) return -12784;
     pthread_mutex_lock(&state->lock);
@@ -376,6 +383,7 @@ static int stream_copy(CFTypeRef o, CFStringRef k, CFAllocatorRef a,
     props[@"StillImageCaptureNow"] = [NSDictionary dictionary];
     props[@"SupportedFormatsArray"] = [NSDictionary dictionary];
     if (source_zoom_supported(state)) {
+      props[@"MaxZoomFactor"] = [NSDictionary dictionary];
       props[@"ZoomFactor"] = [NSDictionary dictionary];
       props[@"CMIOVideoZoomFactor"] = [NSDictionary dictionary];
     }

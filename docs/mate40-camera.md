@@ -207,6 +207,46 @@ These are device validation items, not verified outcomes of host geometry tests.
 Automatic physical routing remains disabled in this build while this missing
 native control contract is validated.
 
+### Validation of dfb96e62 and the ISP limit
+
+The owner reported normal 1x -> 2x -> 5x -> 1x interaction and matching saved
+photos/video, but no visible change from the previous build. Trace v4 explains
+this: UI/total reached 5, while source requested/applied stayed at 1. ISP and
+CMIO write counters increased only during stream setup/reconfiguration; this
+does not validate source zoom during a dial gesture.
+
+A short native request snapshot recorded ISP/total 1.02636647 with all six
+over-capture, smart-framing, stereo, secure-capture and zoom-PIP guards clear.
+The device's maximum ISP zoom was **1.0**. Its initialization queries the
+supported stream property **MaxZoomFactor** using `getPropertyIfSupported:error:`;
+when that property is absent it uses 1. The provider had not supplied it.
+It now advertises that property on the supported Back Camera stream and returns
+the same 16x limit used by its source-crop validator. Front and ultra-wide
+streams retain their original property support. This is a declared source-crop
+range, not an optical range or a change to the stock Camera dial's maximum.
+After installing, repeat the dial test during the first minute and verify that
+source requested/applied actually leave 1, with correct downstream compensation
+and matching still/video framing, before enabling physical handoffs.
+
+### Camera control-panel display investigation
+
+On the same build, the ordinary More panel displays its glass background and
+Edit button but loses its controls; entering Edit displays the available
+controls normally. The owner also sees controls during dismissal. Restarting
+Camera did not fix the ordinary panel. Short compositor traces contain the
+offscreen content and mask passes, but their shader names were not retained
+because tracing was enabled after those pipelines were created. The panel
+problem remains unresolved; none of the temporary RenderBox, SDF-cache,
+flattening or culling overrides tested live is included in the product.
+
+The verified Mate/PanVK startup profile temporarily enables `--trace-pipelines`
+to record pipeline IDs and vertex/fragment entry names from boot. It does not
+enable per-frame command/draw tracing or record image pixels. This provides
+names for a subsequent short pass capture without changing rendering features;
+remove the diagnostic once the faulty program is identified. After installing,
+open More, enter Edit, cancel editing, then dismiss More. No customization or
+photo/video deletion is needed for this comparison.
+
 The camera-provider CI job now uses `macos-15` (Apple Silicon), with a distinct
 cache key. Its script cross-compiles arm64e with the iOS SDK and has no Intel-host
 dependency. This removes the previously stalled Intel runner from this build's

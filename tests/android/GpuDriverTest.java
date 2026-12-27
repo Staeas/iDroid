@@ -528,7 +528,8 @@ public class GpuDriverTest {
         List<String> options = new java.util.ArrayList<>();
         Gpu.addMatePanvkOptions(options, Device.PHONE, phone.get(0), build);
         if (!options.equals(Arrays.asList("--env", "M2V_PANVK_TWO_SUBPASSES=1",
-                "--env", "IDROID_VULKAN_HIDE_EXTENSIONS=VK_EXT_graphics_pipeline_library")))
+                "--env", "IDROID_VULKAN_HIDE_EXTENSIONS=VK_EXT_graphics_pipeline_library",
+                "--trace-pipelines")))
             throw new AssertionError("tested Mate PanVK compositor needs two subpasses and monolithic pipelines");
         options.clear();
         Gpu.addMatePanvkOptions(options, Device.PHONE, phone.get(0), build + "-ota");
