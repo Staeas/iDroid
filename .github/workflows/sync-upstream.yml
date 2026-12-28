@@ -31,6 +31,8 @@ jobs:
         with:
           ref: main
           fetch-depth: 0
+      - name: Test sync recovery and conflict reporting
+        run: python3 -m unittest scripts.test_sync_upstream -v
       - name: Check for a new official iDroid release
         id: check
         env:
@@ -96,6 +98,7 @@ jobs:
         if: steps.check.outputs.update == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
           UPSTREAM_TAG: ${{ steps.check.outputs.tag }}
           UPSTREAM_URL: ${{ steps.check.outputs.asset_url }}
           CURRENT_TAG: ${{ steps.check.outputs.current_tag }}
@@ -110,32 +113,37 @@ jobs:
           UPSTREAM_COMMIT="$(git rev-list -n 1 "refs/tags/${UPSTREAM_TAG}")"
           BRANCH="sync/${UPSTREAM_TAG}"
 
-          # If an open PR already exists for this exact upstream commit, just skip.
+          # Reuse an up-to-date sync PR, including after a failed verification.
+          # BEGIN existing sync PR recovery (exercised with real git histories).
           if git ls-remote --exit-code --heads origin "$BRANCH" >/dev/null 2>&1; then
             git fetch origin "$BRANCH:refs/remotes/origin/$BRANCH"
-            if git merge-base --is-ancestor "$UPSTREAM_COMMIT" "origin/${BRANCH}"; then
+            if git merge-base --is-ancestor "$UPSTREAM_COMMIT" "origin/${BRANCH}" \
+              && git merge-base --is-ancestor HEAD "origin/${BRANCH}"; then
               EXISTING_PR="$(gh pr list --state open --head "$BRANCH" --base main --json number --jq '.[0].number // empty')"
               if [ -n "$EXISTING_PR" ]; then
-                echo "Sync PR #${EXISTING_PR} already covers ${UPSTREAM_TAG}."
-                echo "has_pr=false" >> "$GITHUB_OUTPUT"
+                echo "Resuming verification of sync PR #${EXISTING_PR} for ${UPSTREAM_TAG}."
+                echo "has_pr=true" >> "$GITHUB_OUTPUT"
                 echo "branch=${BRANCH}" >> "$GITHUB_OUTPUT"
+                echo "head=$(git rev-parse "origin/${BRANCH}")" >> "$GITHUB_OUTPUT"
+                echo "pr=${EXISTING_PR}" >> "$GITHUB_OUTPUT"
                 exit 0
               fi
             fi
           fi
+          # END existing sync PR recovery.
 
           git checkout -B "$BRANCH" main
           if ! git merge --no-ff --no-commit "refs/tags/${UPSTREAM_TAG}"; then
-            CONFLICTS="$(git diff --name-only --diff-filter=U | sort)"
-            git merge --abort || true
-            TITLE="Upstream sync conflict: ${UPSTREAM_TAG}"
-            EXISTING="$(gh issue list --state open --search "\"${TITLE}\" in:title" --json number --jq '.[0].number // empty')"
-            if [ -z "$EXISTING" ]; then
-              BODY="$(printf 'Automatic merge of official iDroid `%s` (`%s`) onto `main` hit conflicts.\n\nConflicting files:\n```\n%s\n```\n\nResolve manually with:\n```sh\ngit fetch https://github.com/tiann/iDroid.git --tags\ngit merge --no-ff %s\n```\n' "$UPSTREAM_TAG" "$UPSTREAM_COMMIT" "$CONFLICTS" "$UPSTREAM_TAG")"
-              gh issue create --title "$TITLE" --body "$BODY"
-            else
-              echo "Conflict issue #${EXISTING} already open."
+            mkdir -p build
+            git diff --name-only --diff-filter=U | sort > build/upstream-sync-conflicts.txt
+            if [ ! -s build/upstream-sync-conflicts.txt ]; then
+              echo '::error::Upstream merge failed without file conflicts; inspect the git error above.' >&2
+              exit 1
             fi
+            echo "conflict=true" >> "$GITHUB_OUTPUT"
+            git merge --abort
+            python3 scripts/report-sync-conflict.py --tag "$UPSTREAM_TAG" \
+              --commit "$UPSTREAM_COMMIT" --conflicts-file build/upstream-sync-conflicts.txt
             echo "has_pr=false" >> "$GITHUB_OUTPUT"
             exit 0
           fi
@@ -197,6 +205,14 @@ jobs:
           echo "has_pr=true" >> "$GITHUB_OUTPUT"
           echo "branch=${BRANCH}" >> "$GITHUB_OUTPUT"
           echo "pr=${PR_NUMBER}" >> "$GITHUB_OUTPUT"
+
+      - name: Retain the upstream conflict report
+        if: always() && steps.merge.outputs.conflict == 'true'
+        uses: actions/upload-artifact@v7
+        with:
+          name: Upstream-Sync-Conflict
+          path: build/upstream-sync-conflicts.*
+          if-no-files-found: error
 
   verify:
     needs: sync

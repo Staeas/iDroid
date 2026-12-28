@@ -134,6 +134,16 @@ signs the same tested APK, checks that `main` and the PR head have not changed,
 then merges and publishes it. A merge conflict opens an issue. Failed builds or
 missing signing credentials leave the PR open for repair.
 
+Keep repository Issues enabled so sync conflicts can open their report. A
+conflict also writes the complete file list to the run summary and an
+`Upstream-Sync-Conflict` artifact; disabling Issues later produces a warning
+with those fallback reports rather than losing the conflict information.
+Authentication or API failures still fail the run and retain its report.
+An existing sync PR is verified again on the next run when it includes the
+current `main` and official release. If `main` advanced, the sync branch is
+rebuilt against it instead. Conflicting source changes still require a human
+resolution; the automation does not select one side or alter `main`.
+
 The camera provider is cached by source hash. A cache hit intentionally skips
 `camera-provider`; that skipped ancestor must not suppress the release job.
 The release condition uses an explicit status function and checks the four
