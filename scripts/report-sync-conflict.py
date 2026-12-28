@@ -24,6 +24,10 @@ def report(repo, tag, commit, conflicts_file):
         "Resolve these conflicts while preserving Mate customizations, update the "
         "runtime pin, then build and test the resulting sync PR before merging.\n"
     )
+    if os.environ.get("MATE_SYNC_BACKUP_REF"):
+        body += ("\nComplete pre-update source backup: `" + os.environ["MATE_SYNC_BACKUP_REF"]
+                 + "`. Kernel/GPU updates already use the official versions in this merge "
+                 "attempt; the list above contains the remaining conflicts.\n")
     body_file = conflicts_file.with_suffix(".md")
     body_file.write_text(body, encoding="utf-8")
     summary = os.environ.get("GITHUB_STEP_SUMMARY")
@@ -42,7 +46,8 @@ def report(repo, tag, commit, conflicts_file):
     ))
     existing = next((issue for issue in issues if issue["title"] == title), None)
     if existing:
-        print(f"Conflict issue #{existing['number']} already open: {existing['url']}")
+        print(gh("issue", "edit", str(existing["number"]), "--repo", repo,
+                 "--body-file", str(body_file)))
     else:
         print(gh("issue", "create", "--repo", repo, "--title", title,
                  "--body-file", str(body_file)))

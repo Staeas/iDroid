@@ -112,6 +112,8 @@ jobs:
             "refs/tags/${UPSTREAM_TAG}:refs/tags/${UPSTREAM_TAG}"
           UPSTREAM_COMMIT="$(git rev-list -n 1 "refs/tags/${UPSTREAM_TAG}")"
           BRANCH="sync/${UPSTREAM_TAG}"
+          BACKUP_REF="$(python3 scripts/sync-upstream-policy.py backup --tag "$UPSTREAM_TAG")"
+          export MATE_SYNC_BACKUP_REF="$BACKUP_REF"
 
           # Reuse an up-to-date sync PR, including after a failed verification.
           # BEGIN existing sync PR recovery (exercised with real git histories).
@@ -133,13 +135,16 @@ jobs:
           # END existing sync PR recovery.
 
           git checkout -B "$BRANCH" main
-          if ! git merge --no-ff --no-commit "refs/tags/${UPSTREAM_TAG}"; then
+          MERGE_STATUS=0
+          git merge --no-ff --no-commit "refs/tags/${UPSTREAM_TAG}" || MERGE_STATUS=$?
+          if [ "$MERGE_STATUS" -ne 0 ] && [ -z "$(git diff --name-only --diff-filter=U)" ]; then
+            echo '::error::Upstream merge failed without file conflicts; inspect the git error above.' >&2
+            exit 1
+          fi
+          python3 scripts/sync-upstream-policy.py apply --upstream "$UPSTREAM_COMMIT" --backup "$BACKUP_REF"
+          if [ -n "$(git diff --name-only --diff-filter=U)" ]; then
             mkdir -p build
             git diff --name-only --diff-filter=U | sort > build/upstream-sync-conflicts.txt
-            if [ ! -s build/upstream-sync-conflicts.txt ]; then
-              echo '::error::Upstream merge failed without file conflicts; inspect the git error above.' >&2
-              exit 1
-            fi
             echo "conflict=true" >> "$GITHUB_OUTPUT"
             git merge --abort
             python3 scripts/report-sync-conflict.py --tag "$UPSTREAM_TAG" \
@@ -185,12 +190,13 @@ jobs:
           git add scripts/mate-panel-apk.py
           git commit -s -m "Merge iDroid ${UPSTREAM_TAG} into Mate Panel" \
             -m "Automated sync from official iDroid release ${UPSTREAM_TAG} (${UPSTREAM_COMMIT})." \
+            -m "Pre-update source backup: ${BACKUP_REF}. Official kernel/GPU sources take precedence." \
             -m "Pinned runtime SHA-256: ${NEW_SHA256}"
 
           git push --force-with-lease origin "HEAD:${BRANCH}"
           echo "head=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
 
-          PR_BODY="$(printf 'Automated update from official iDroid `%s` to `%s` (`%s`).\n\n- Mate 40 customizations on `main` were preserved via `--no-ff` merge.\n- Updated `scripts/mate-panel-apk.py` with the verified APK SHA-256: `%s`.\n- The Mate Panel APK build and tests run automatically. A successful signed build is merged and released; failures leave this PR open.\n' "$CURRENT_TAG" "$UPSTREAM_TAG" "$UPSTREAM_COMMIT" "$NEW_SHA256")"
+          PR_BODY="$(printf 'Automated update from official iDroid `%s` to `%s` (`%s`).\n\n- Complete pre-update source backup: `%s`.\n- Kernel/GPU sources and their coupled test entry points use the official versions. Other customizations use normal merge rules.\n- Updated `scripts/mate-panel-apk.py` with the verified APK SHA-256: `%s`.\n- The Mate Panel APK build and tests run automatically. A successful signed build is merged and released; failures leave this PR open.\n' "$CURRENT_TAG" "$UPSTREAM_TAG" "$UPSTREAM_COMMIT" "$BACKUP_REF" "$NEW_SHA256")"
           PR_NUMBER="$(gh pr list --state open --head "$BRANCH" --base main --json number --jq '.[0].number // empty')"
           if [ -z "$PR_NUMBER" ]; then
             gh pr create --base main --head "$BRANCH" \

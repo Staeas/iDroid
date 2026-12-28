@@ -141,8 +141,31 @@ with those fallback reports rather than losing the conflict information.
 Authentication or API failures still fail the run and retain its report.
 An existing sync PR is verified again on the next run when it includes the
 current `main` and official release. If `main` advanced, the sync branch is
-rebuilt against it instead. Conflicting source changes still require a human
-resolution; the automation does not select one side or alter `main`.
+rebuilt against it instead.
+
+### Mate update policy and source backups
+
+Before each update attempt, the sync workflow pushes a complete source snapshot
+as `mate-backup/UPSTREAM_TAG/MAIN_COMMIT`. This tag is never force-updated, and a
+failed backup stops the attempt. Backups preserve the tracked source and commit
+history, including customizations later replaced by an official implementation.
+
+At the owner's request, `scripts/sync-upstream-policy.py` restores the complete
+official `kernel/` and `gpu/` trees, plus their coupled `scripts/test-host.sh` and
+`tests/guest/metalsurf.m` entry points, in the pending merge. Whole trees keep
+patch series coherent and remove obsolete custom patches. Android identity,
+camera, firmware preparation and other features retain normal merge rules.
+Remaining conflicts produce a report instead of a release. Every resolved
+update still needs the existing build, tests and signing checks before merging.
+An official performance update can supersede a Mate workaround; device testing
+is needed to determine which customizations should be reapplied.
+
+The run summary, conflict issue and sync PR record the backup tag. Inspect an
+older customization with `git show BACKUP_TAG:path/to/file` or compare it with
+`git diff BACKUP_TAG -- path/to/file`. Restore a selected file for review with
+`git restore --source BACKUP_TAG -- path/to/file`, then adapt and test it before
+committing. Do not reset the entire branch to an older snapshot, which would
+also discard the official update.
 
 The camera provider is cached by source hash. A cache hit intentionally skips
 `camera-provider`; that skipped ancestor must not suppress the release job.

@@ -2,6 +2,8 @@
 """Exercise conflict notifications and resumption of existing upstream sync PRs."""
 
 import importlib.util
+import contextlib
+import io
 import json
 import os
 from pathlib import Path
@@ -16,10 +18,16 @@ SCRIPTS = Path(__file__).resolve().parent
 spec = importlib.util.spec_from_file_location("report_sync_conflict", SCRIPTS / "report-sync-conflict.py")
 reporter = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(reporter)
+policy_spec = importlib.util.spec_from_file_location("sync_upstream_policy", SCRIPTS / "sync-upstream-policy.py")
+policy = importlib.util.module_from_spec(policy_spec)
+policy_spec.loader.exec_module(policy)
 
 
 class ConflictReportTest(unittest.TestCase):
     def setUp(self):
+        output = contextlib.redirect_stdout(io.StringIO())
+        output.__enter__()
+        self.addCleanup(output.__exit__, None, None, None)
         temporary = tempfile.TemporaryDirectory()
         self.addCleanup(temporary.cleanup)
         self.root = Path(temporary.name)
@@ -56,9 +64,10 @@ class ConflictReportTest(unittest.TestCase):
         self.cli.side_effect = [json.dumps({"has_issues": True}), json.dumps([
             {"number": 1, "title": "Upstream sync conflict: v0.13.0-rc", "url": "wrong"},
             {"number": 2, "title": "Upstream sync conflict: v0.13.0", "url": "expected"},
-        ])]
+        ]), "expected"]
         self.report()
-        self.assertEqual(self.cli.call_count, 2)
+        self.assertEqual(self.cli.call_count, 3)
+        self.assertEqual(self.cli.call_args.args[:5], ("issue", "edit", "2", "--repo", "owner/repo"))
 
     def test_api_failure_is_visible_and_report_survives(self):
         self.cli.side_effect = subprocess.CalledProcessError(1, ["gh", "api"])
@@ -155,6 +164,84 @@ class SyncPrRecoveryTest(unittest.TestCase):
     def test_branch_without_open_pr_does_not_skip_pr_creation(self):
         self.env["TEST_PR"] = ""
         self.assertEqual(self.recover(), {"fallthrough": "true"})
+
+
+class PerformancePolicyTest(unittest.TestCase):
+    def setUp(self):
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        self.repo = Path(temporary.name) / "repo"
+        self.repo.mkdir()
+        self.env = dict(os.environ, GIT_CONFIG_GLOBAL="/dev/null", GIT_CONFIG_NOSYSTEM="1")
+        summary = mock.patch.dict(os.environ, GITHUB_STEP_SUMMARY="")
+        summary.start()
+        self.addCleanup(summary.stop)
+        self.git("init", "-q", "-b", "main")
+        self.git("config", "user.name", "Sync Test")
+        self.git("config", "user.email", "sync-test@example.invalid")
+        for path in (*policy.OFFICIAL_PERFORMANCE_PATHS[2:], "kernel/device.txt", "gpu/driver.txt", "app/camera.txt"):
+            self.write(path, "base")
+        self.commit("base")
+        self.git("checkout", "-q", "-b", "official")
+        for path in ("kernel/device.txt", "gpu/driver.txt", "app/camera.txt"):
+            self.write(path, "official")
+        self.commit("official release")
+        self.upstream = self.git("rev-parse", "HEAD")
+        self.git("checkout", "-q", "main")
+        for path in ("kernel/device.txt", "gpu/mate-only.txt", "app/camera.txt"):
+            self.write(path, "mate customization")
+        self.commit("mate customization")
+        self.base = self.git("rev-parse", "HEAD")
+        self.remote = self.repo.parent / "remote.git"
+        self.git("clone", "--bare", ".", str(self.remote))
+        self.git("remote", "add", "origin", str(self.remote))
+
+    def git(self, *args):
+        return subprocess.check_output(
+            ["git", *args], cwd=self.repo, env=self.env, text=True, stderr=subprocess.PIPE,
+        ).strip()
+
+    def write(self, name, content):
+        path = self.repo / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(content + "\n", encoding="utf-8")
+
+    def commit(self, message):
+        self.git("add", ".")
+        self.git("-c", "commit.gpgsign=false", "commit", "-q", "-m", message)
+
+    def test_backup_is_pushed_and_repeated_runs_preserve_the_same_snapshot(self):
+        ref = policy.backup("v0.13.0", self.repo)
+        self.assertEqual(policy.backup("v0.13.0", self.repo), ref)
+        self.assertEqual(self.git("rev-parse", "refs/tags/" + ref), self.base)
+        self.assertEqual(self.git("ls-remote", "origin", "refs/tags/" + ref).split()[0], self.base)
+        self.assertEqual(self.git("show", ref + ":app/camera.txt"), "mate customization")
+
+    def test_official_performance_tree_removes_stale_patches_but_keeps_camera_conflict(self):
+        ref = policy.backup("v0.13.0", self.repo)
+        merge = subprocess.run(["git", "merge", "--no-ff", "--no-commit", "official"],
+                               cwd=self.repo, env=self.env, capture_output=True, text=True)
+        self.assertEqual(merge.returncode, 1, merge.stderr)
+        policy.prefer_performance(self.upstream, ref, self.repo)
+        self.assertEqual(self.git("diff", self.upstream, "--", *policy.OFFICIAL_PERFORMANCE_PATHS), "")
+        self.assertEqual(self.git("diff", "--name-only", "--diff-filter=U"), "app/camera.txt")
+        self.assertFalse((self.repo / "gpu/mate-only.txt").exists())
+        self.assertEqual(self.git("show", ref + ":gpu/mate-only.txt"), "mate customization")
+        self.assertEqual(self.git("rev-parse", "HEAD"), self.base)
+        self.assertIn(ref, (self.repo / "build/upstream-sync-policy.md").read_text())
+
+    def test_wrong_backup_is_rejected_before_changing_customizations(self):
+        self.git("tag", "wrong-backup", self.upstream)
+        with self.assertRaises(RuntimeError):
+            policy.prefer_performance(self.upstream, "wrong-backup", self.repo)
+        self.assertEqual((self.repo / "kernel/device.txt").read_text().strip(), "mate customization")
+
+    def test_failed_remote_backup_stops_the_update(self):
+        self.git("remote", "remove", "origin")
+        with self.assertRaises(subprocess.CalledProcessError):
+            policy.backup("v0.13.0", self.repo)
+        self.assertEqual(self.git("rev-parse", "HEAD"), self.base)
+        self.assertEqual((self.repo / "kernel/device.txt").read_text().strip(), "mate customization")
 
 
 if __name__ == "__main__":
