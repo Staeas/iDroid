@@ -27,14 +27,18 @@ static uint32_t pattern(int x, int y, uint32_t salt) {
          ((uint32_t)(x ^ y) & 0xff);
 }
 
-static void writePattern(IOSurfaceRef surface, uint32_t salt) {
+static void fillPattern(IOSurfaceRef surface, uint32_t salt) {
   const size_t row = IOSurfaceGetBytesPerRow(surface);
-  IOSurfaceLock(surface, 0, NULL);
   uint8_t* base = IOSurfaceGetBaseAddress(surface);
   for (int y = 0; y < kHeight; ++y) {
     uint32_t* dst = (uint32_t*)(base + y * row);
     for (int x = 0; x < kWidth; ++x) dst[x] = pattern(x, y, salt);
   }
+}
+
+static void writePattern(IOSurfaceRef surface, uint32_t salt) {
+  IOSurfaceLock(surface, 0, NULL);
+  fillPattern(surface, salt);
   IOSurfaceUnlock(surface, 0, NULL);
 }
 
@@ -174,82 +178,8 @@ static int turnedFrames(id<MTLCommandQueue> queue, id<MTLLibrary> library, id<MT
   return bad;
 }
 
-// Photos also passes an 8-bit, full-range 4:4:4 surface to the compositor. A blit of
-// its pages can be correct while a fragment read returns cleared texels (green after
-// YCbCr conversion). Check the fragment path, including a second CPU write and padding.
-static int photoPlaneReads(id<MTLCommandQueue> queue, id<MTLLibrary> library) {
-  const size_t yRow = kWidth + 16, uvRow = kWidth * 2 + 16;
-  const size_t uvOffset = yRow * kHeight + 16;
-  NSDictionary* props = @{
-    (id)kIOSurfaceWidth: @(kWidth), (id)kIOSurfaceHeight: @(kHeight),
-    (id)kIOSurfaceBytesPerElement: @1, (id)kIOSurfacePixelFormat: @((uint32_t)'444f'),
-    (id)kIOSurfacePlaneInfo: @[
-      @{(id)kIOSurfacePlaneWidth: @(kWidth), (id)kIOSurfacePlaneHeight: @(kHeight),
-        (id)kIOSurfacePlaneBytesPerElement: @1, (id)kIOSurfacePlaneBytesPerRow: @(yRow),
-        (id)kIOSurfacePlaneOffset: @0, (id)kIOSurfacePlaneSize: @(yRow * kHeight)},
-      @{(id)kIOSurfacePlaneWidth: @(kWidth), (id)kIOSurfacePlaneHeight: @(kHeight),
-        (id)kIOSurfacePlaneBytesPerElement: @2, (id)kIOSurfacePlaneBytesPerRow: @(uvRow),
-        (id)kIOSurfacePlaneOffset: @(uvOffset), (id)kIOSurfacePlaneSize: @(uvRow * kHeight)}
-    ]
-  };
-  IOSurfaceRef surface = IOSurfaceCreate((__bridge CFDictionaryRef)props);
-  if (!surface) return fail("no photo surface", nil);
-  id<MTLDevice> device = queue.device;
-  // MTLPixelFormatYCBCR8_444_2P (metal2vulkan's metal/generated.rs).
-  MTLTextureDescriptor* td = [MTLTextureDescriptor texture2DDescriptorWithPixelFormat:(MTLPixelFormat)503
-                                                                                  width:kWidth height:kHeight
-                                                                              mipmapped:NO];
-  td.usage = MTLTextureUsageShaderRead;
-  id<MTLTexture> source = [device newTextureWithDescriptor:td iosurface:surface plane:0];
-  td.pixelFormat = MTLPixelFormatBGRA8Unorm;
-  td.storageMode = MTLStorageModePrivate;
-  td.usage = MTLTextureUsageRenderTarget | MTLTextureUsageShaderRead;
-  id<MTLTexture> target = [device newTextureWithDescriptor:td];
-  MTLRenderPipelineDescriptor* pd = [MTLRenderPipelineDescriptor new];
-  pd.vertexFunction = [library newFunctionWithName:@"whole_vertex"];
-  pd.fragmentFunction = [library newFunctionWithName:@"surface_capture"];
-  pd.colorAttachments[0].pixelFormat = td.pixelFormat;
-  NSError* error = nil;
-  id<MTLRenderPipelineState> pipeline = [device newRenderPipelineStateWithDescriptor:pd error:&error];
-  id<MTLBuffer> pixels = [device newBufferWithLength:kWidth * kHeight * 4 options:MTLResourceStorageModeShared];
-  int bad = 0;
-  if (!source || !target || !pipeline || !pixels.contents) {
-    bad = fail("photo fragment resources", error);
-  } else {
-    for (int luma = 80; luma <= 160; luma += 80) {
-      IOSurfaceLock(surface, 0, NULL);
-      memset(IOSurfaceGetBaseAddressOfPlane(surface, 0), luma, yRow * kHeight);
-      memset(IOSurfaceGetBaseAddressOfPlane(surface, 1), 128, uvRow * kHeight);
-      IOSurfaceUnlock(surface, 0, NULL);
-      id<MTLCommandBuffer> cb = [queue commandBuffer];
-      MTLRenderPassDescriptor* pass = [MTLRenderPassDescriptor renderPassDescriptor];
-      pass.colorAttachments[0].texture = target;
-      pass.colorAttachments[0].loadAction = MTLLoadActionClear;
-      pass.colorAttachments[0].clearColor = MTLClearColorMake(1, 0, 1, 1);
-      pass.colorAttachments[0].storeAction = MTLStoreActionStore;
-      id<MTLRenderCommandEncoder> re = [cb renderCommandEncoderWithDescriptor:pass];
-      [re setRenderPipelineState:pipeline];
-      [re setFragmentTexture:source atIndex:0];
-      [re drawPrimitives:MTLPrimitiveTypeTriangle vertexStart:0 vertexCount:3];
-      [re endEncoding];
-      id<MTLBlitCommandEncoder> be = [cb blitCommandEncoder];
-      copyPixels(be, target, pixels);
-      [be endEncoding];
-      if (!run(cb, "photo fragment read")) { bad++; break; }
-      const uint8_t expected[4] = {kWidth, (uint8_t)luma, (uint8_t)luma, kHeight};
-      int wrong = 0;
-      for (int i = 0; i < kWidth * kHeight; ++i)
-        wrong += memcmp((const uint8_t*)pixels.contents + 4 * i, expected, 4) != 0;
-      printf("metalsurf: 444f fragment read at luma %d: %d of %d pixels wrong\n",
-             luma, wrong, kWidth * kHeight);
-      bad += wrong;
-    }
-  }
-  CFRelease(surface);
-  return bad;
-}
-
-int main(void) {
+int main(int argc, char** argv) {
+  const bool publish = argc == 2 && !strcmp(argv[1], "--publish");
   @autoreleasepool {
     id<MTLDevice> device = MTLCreateSystemDefaultDevice();
     if (!device) return fail("no Metal device", nil);
@@ -331,8 +261,20 @@ int main(void) {
     // 2. The CPU writes the surface; the GPU reads it. Twice, so a second write is seen too.
     id<MTLBuffer> pixels = [device newBufferWithLength:kWidth * kHeight * 4 options:MTLResourceStorageModeShared];
     int bad_reads = 0;
-    for (uint32_t salt = 1; salt <= 2; ++salt) {
-      writePattern(surface, salt * 40);
+    // With --publish (cached surfaces in place), publish two frames by Mach port under a single write lock, as
+    // Camera's panorama preview does. Keep the same texture across frames.
+    uint32_t seed = 0;
+    for (uint32_t salt = 1; salt <= (publish ? 4 : 2); ++salt) {
+      if (salt <= 2) {
+        writePattern(surface, salt * 40);
+      } else {
+        if (salt == 3 && IOSurfaceLock(surface, 0, &seed)) return fail("write lock", nil);
+        fillPattern(surface, salt * 40);
+        mach_port_t port = IOSurfaceCreateMachPort(surface);
+        if (!MACH_PORT_VALID(port)) return fail("publish", nil);
+        mach_port_deallocate(mach_task_self(), port);
+        if (IOSurfaceGetSeed(surface) != seed) return fail("publish changed the seed", nil);
+      }
       memset(pixels.contents, 0x5a, pixels.length);
       cb = [queue commandBuffer];
       id<MTLBlitCommandEncoder> be = [cb blitCommandEncoder];
@@ -350,11 +292,11 @@ int main(void) {
              kWidth * kHeight, IOSurfaceGetSeed(surface));
       bad_reads += wrong;
     }
+    if (publish && IOSurfaceUnlock(surface, 0, NULL)) return fail("write unlock", nil);
     // 3. A landscape draw and the reads of its portrait surface in the same command buffer.
     int bad_turns = turnedFrames(queue, library, texture, pixels);
-    int bad_photos = photoPlaneReads(queue, library);
     CFRelease(surface);
-    if (bad || bad_reads || bad_turns || bad_photos) return 1;
+    if (bad || bad_reads || bad_turns) return 1;
   }
   printf("done\n");
   return 0;

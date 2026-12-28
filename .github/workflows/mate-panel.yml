@@ -56,7 +56,6 @@ on:
       - 'tests/android/**'
       - 'tests/host/jpegtest.cpp'
       - 'tests/host/scalertest.cpp'
-      - 'tests/host/camerasourcezoomtest.c'
       - 'tests/host/scalertransfertest.cpp'
       - 'tests/host/MotionAxesTest.java'
   push:
@@ -77,7 +76,6 @@ on:
       - 'tests/android/**'
       - 'tests/host/jpegtest.cpp'
       - 'tests/host/scalertest.cpp'
-      - 'tests/host/camerasourcezoomtest.c'
       - 'tests/host/scalertransfertest.cpp'
       - 'tests/host/MotionAxesTest.java'
 
@@ -95,24 +93,31 @@ jobs:
     outputs:
       key: ${{ steps.key.outputs.key }}
       hit: ${{ steps.cache.outputs.cache-hit }}
+      runtime: ${{ steps.key.outputs.runtime }}
     steps:
       - uses: actions/checkout@v7
         with:
+          fetch-depth: 0
           ref: ${{ inputs.ref || github.sha }}
+      - name: Test pinned camera reuse
+        run: python3 -m unittest scripts.test_mate_panel_apk -v
       - id: key
         env:
           CAMERA_RUNNER: ${{ inputs.camera_runner || 'macos-15-intel' }}
-        run: echo "key=mate-camera-graph-v3-${CAMERA_RUNNER}-${{ hashFiles('guest/camera/**', 'scripts/build-camera.sh') }}" >> "$GITHUB_OUTPUT"
+        run: |
+          echo "key=mate-camera-graph-v4-${CAMERA_RUNNER}-${{ hashFiles('guest/camera/**', 'scripts/build-camera.sh') }}" >> "$GITHUB_OUTPUT"
+          python3 scripts/mate-panel-apk.py info | sed -n 's/^camera_from_runtime=/runtime=/p' >> "$GITHUB_OUTPUT"
       - uses: actions/cache/restore@v6
         id: cache
+        if: steps.key.outputs.runtime != 'true'
         with:
-          path: build/camera/ISP.mediacapture
+          path: build/camera
           key: ${{ steps.key.outputs.key }}
           lookup-only: true
 
   camera-provider:
     needs: camera-kept
-    if: needs.camera-kept.outputs.hit != 'true'
+    if: needs.camera-kept.outputs.runtime != 'true' && needs.camera-kept.outputs.hit != 'true'
     # Cross-compilation targets arm64e regardless of the build machine's CPU.
     # The ARM pool repeatedly failed provisioning before any step could start.
     runs-on: ${{ inputs.camera_runner || 'macos-15-intel' }}
@@ -126,12 +131,14 @@ jobs:
           uname -m
           xcrun --sdk iphoneos --show-sdk-version
           scripts/build-camera.sh
-          xcrun lipo build/camera/ISP.mediacapture -verify_arch arm64e
-          codesign --verify build/camera/ISP.mediacapture
+          for camera_binary in build/camera/ISP.mediacapture build/camera/idroid-camera-zoom.dylib; do
+            xcrun lipo "$camera_binary" -verify_arch arm64e
+            codesign --verify "$camera_binary"
+          done
       - uses: actions/upload-artifact@v7
         with:
           name: Mate-Camera-Provider
-          path: build/camera/ISP.mediacapture
+          path: build/camera
           if-no-files-found: error
 
   hygiene:
@@ -258,20 +265,24 @@ jobs:
           curl --fail --location --retry 3 \
             "$UPSTREAM_URL" \
             -o build/upstream-runtime.apk
+      - name: Reuse the matching official camera components
+        if: needs.camera-kept.outputs.runtime == 'true'
+        run: python3 scripts/mate-panel-apk.py extract-camera build/upstream-runtime.apk build/camera
       - uses: actions/cache/restore@v6
         id: camera-cache
+        if: needs.camera-kept.outputs.runtime != 'true'
         with:
-          path: build/camera/ISP.mediacapture
+          path: build/camera
           key: ${{ needs.camera-kept.outputs.key }}
       - uses: actions/download-artifact@v8
-        if: steps.camera-cache.outputs.cache-hit != 'true'
+        if: needs.camera-kept.outputs.runtime != 'true' && steps.camera-cache.outputs.cache-hit != 'true'
         with:
           name: Mate-Camera-Provider
           path: build/camera
       - uses: actions/cache/save@v6
-        if: github.event_name != 'pull_request' && steps.camera-cache.outputs.cache-hit != 'true'
+        if: github.event_name != 'pull_request' && needs.camera-kept.outputs.runtime != 'true' && steps.camera-cache.outputs.cache-hit != 'true'
         with:
-          path: build/camera/ISP.mediacapture
+          path: build/camera
           key: ${{ needs.camera-kept.outputs.key }}
       - name: Build Mate Panel
         env:
@@ -279,8 +290,6 @@ jobs:
         run: scripts/build-apk.sh
       - name: Verify package and run Android tests
         run: |
-          cc -std=c11 -O2 -Wall -Wextra -Werror tests/host/camerasourcezoomtest.c -lm -o build/camerasourcezoomtest
-          build/camerasourcezoomtest
           APK=build/mate-panel-apk/Mate-Panel.apk
           BT="$ANDROID_HOME/build-tools/$(ls "$ANDROID_HOME/build-tools" | sort -V | tail -1)"
           "$BT/apksigner" verify "$APK"
@@ -293,6 +302,7 @@ jobs:
           done
           grep -Fx "assets/gpu/reims-graphics.bundle/reims-graphics" build/mate-panel-apk/contents.txt
           unzip -p "$APK" assets/camera/ISP.mediacapture | cmp - build/camera/ISP.mediacapture
+          unzip -p "$APK" assets/daemons/idroid-camera-zoom.dylib | cmp - build/camera/idroid-camera-zoom.dylib
           CP="build/mate-panel-apk/classes:$ANDROID_HOME/platforms/android-37.0/android.jar"
           mkdir -p build/mate-panel-tests
           javac --release 8 -Xlint:-options -cp "$CP" -d build/mate-panel-tests \

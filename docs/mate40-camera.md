@@ -1,6 +1,41 @@
 <!-- SPDX-License-Identifier: GPL-3.0-or-later -->
 # Mate 40 Pro+ camera observations
 
+## v0.13.0 integration
+
+The official v0.13.0 camera provider and CameraZoom helper replace the experimental
+ISP source-crop implementation. The official helper splits zoom into host Camera2
+zoom and any residual guest crop, including exponential ramps. Keeping the old
+provider crop as well would risk applying zoom twice. The bounded old ISP trace
+injection and its unused crop helper are retired; their sources remain in the
+pre-update backup tag. IMZ1 host diagnostics remain a separate message type on
+mode 10, never an encoder or zoom command.
+
+Mate's four manual rear choices (0/4/6/7), physical-main optics metadata,
+3264x2448 still preference and initial 1x cache patches remain. The cache refresh
+version is `phone-16-mate`; the official layout, subject-mask and video-export
+patches remain alongside the Mate zoom defaults. Siri's local App Intents and
+speech jobs remain on demand with the official daemon lifecycle changes.
+
+The v0.13.0 kernel and GPU are the base. The existing camera JPEG user client,
+completed CPU-surface-write publication and guest memory-pressure notification
+compatibility are carried forward rather than deleting their regression tests.
+Other memory-reclaim and GPU improvements use the official implementations.
+
+The Mate APK carries both the ISP provider and native zoom helper. Exact camera
+source matches reuse both from the verified official APK, avoiding macOS runner
+provisioning. Modified camera sources require compiling and validating both.
+AirDrop's Android provider uses the installed package name so it resolves in
+Mate Panel; Quick Share availability still depends on the phone's installed
+services. The existing Android export/folder tools remain available.
+
+Device validation after installation: fresh Photo opens at 1x; exercise 1x ->
+2x -> 5x -> 1x, compare a still and video with the preview, and check a saved
+Live Photo and each manual rear lens. Also check Photos and both screen
+orientations, Safari, and Android export. Automatic switching of all four Mate
+sensors is not established by this source merge and still needs phone testing.
+
+
 This fork's tested Huawei NOP-AN00 firmware exposes logical rear Camera2 ID `0`
 and rear physical IDs `2` (main), `4` (ultra wide), `6` (telephoto), and `7`
 (periscope telephoto). A device probe opened each physical ID. The owner reported

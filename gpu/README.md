@@ -92,17 +92,15 @@ an app may run a file, and without their debug information: 11 MB more in the pa
 and the Metal bundle among the assets. Opening the app starts the host as a process of
 the app, puts the bundle into the root, and boots iOS with the options
 `scripts/boot-gpu.sh` gives it (`app/src/.../Gpu.java`). No adb, no other user, nothing
-outside the app's sandbox. The relay normally forwards the packets and fences in both
-directions. The [Mate 40 Pro+](../docs/gpu/mali-panvk.md#huawei-mate-40-pro) uses a direct
-link by default for PanVK phone boots on Android 12. To try a single hop on another normal
-app boot, put two lines in gpu-host.args:
+outside the app's sandbox. By default the relay forwards the packets and fences in both
+directions. To try a single hop on a normal app boot, put two lines in gpu-host.args:
 `--env` and `IDROID_DISPLAY_DIRECT=1`. Look for `the display: direct app link` in the
 host log. The host connects only to the app process that launched it, not another
 listener with the same UID. While that parent is alive, setup failures retry the direct
 connection rather than switching transports. A surviving guest uses the usual relay
 after an app restart, as do development boots. The display protocol and Vulkan driver
 selection are unchanged.
-Set `IDROID_DISPLAY_DIRECT=0` and restart the GPU host to use the relay.
+Remove both lines and restart the GPU host to return to the relay. No app data reset is needed.
 
 Each app launch of a GPU host uses a fresh abstract socket. The host's readiness line
 and ikernel's `--gpu` argument carry the same name. A setup check also gets its own
@@ -317,6 +315,7 @@ while the host's ordinary lines remain.
 scripts/build-guest.sh                           # tests/guest: metaldev, metaltri, metalsurf, metalblur, metalfetch
 scripts/test-gpu.sh /usr/local/bin/metaltri      # a triangle and a compute pass, read back
 scripts/test-gpu.sh --record /usr/local/bin/metaldev   # a device object from the record
+scripts/test-gpu.sh /usr/local/bin/metalsurf --publish # publish twice under one write lock (surfaces in place, cached)
 scripts/test-gpu.sh --script gpu/tests/regress.sh      # ikernel's tests with a host beside them
 scripts/test-gpu.sh --script gpu/tests/stress.sh       # several at once, one killed in flight
 scripts/test-gpu.sh --script gpu/tests/kill.sh         # killed at points of its run
@@ -419,8 +418,7 @@ Things that make the numbers lie: a system just booted (busy for minutes); a war
 at night, and 60 Hz whenever the screen is not being touched through Android's input).
 
 For a root-free run with the app's own GPU host, open the first Home Screen page
-in portrait. Set `IDROID_APP_PACKAGE=dev.staeas.matepanel` to measure Mate Panel.
-Run `gpu/perf/app-drag.sh` to drag toward the next page or
+in portrait. Run `gpu/perf/app-drag.sh` to drag toward the next page or
 `gpu/perf/app-drag.sh widgets` to drag toward Today View. Return to the first
 page before each run. The script checks focus before each swipe and drags six
 times each way. It skips the first display interval, which can include idle time,
@@ -431,8 +429,6 @@ to 127 gaps). These are the frames Android presented on the panel layer.
 The compositor's render passes per posted command buffer, GPU time per
 completed buffer, and mean swap wait and copy times come from separate log
 intervals that can overlap the start and end of the run.
-Use identical input across runs. On some devices, Android's shell swipe has
-produced thousands of move events per second. Treat those runs as a stress test.
 
 Without root, `gpu-host`'s log counts the frames the window sent to the app's layer each second
 (`the display: N frames to the app`), and `adb shell input swipe` drags
@@ -611,7 +607,7 @@ time, and the earliest swap it may be of is reported with none, in its frame's t
 ## Things to know
 
 - The frames go to the app's layer only while the app is in front; while the app is
-  connected in the background, presents are paced to about 2 per second and the panel
+  connected in the background, presents are paced to about 10 per second and the panel
   link gets those copied pictures (with no app connected they fall back to the panel link
   at full rate). `adb install` ends the app and moves the
   package, and with it the relay; the host starts the relay anew from where the package
@@ -629,12 +625,16 @@ time, and the earliest swap it may be of is reported with none, in its frame's t
 The attachment feedback loop requires `VK_EXT_attachment_feedback_loop_layout`,
 `VK_EXT_attachment_feedback_loop_dynamic_state` and `VK_KHR_dynamic_rendering_local_read`
 with their respective features. A draw enables the loop for colour only when it
-reads through it. Tile-image reads also require `VK_EXT_shader_tile_image` with
-colour reads and accelerated coherent access.
+reads through it. Coherent tile-image reads require `VK_EXT_shader_tile_image` with
+`shaderTileImageColorReadAccess` and `shaderTileImageCoherentReadAccelerated`; they
+use dynamic rendering with or without the attachment feedback loop, falling back to
+the feedback loop (where present) or shadow copies for arbitrary-UV and out-of-range
+reads.
 
-Without the loop (as on the Adreno 840 and Mali-G715), `metal2vulkan` uses a Vulkan
-render pass object. When the colour attachments support input usage, Metal's framebuffer
-fetch (`[[color(n)]]`) reads the current pixel with `subpassLoad` in `GENERAL` layout.
+Without either the feedback loop or coherent tile-image reads (as on the Adreno 840
+and Mali-G715), `metal2vulkan` uses a Vulkan render pass object. When the colour
+attachments support input usage, Metal's framebuffer fetch (`[[color(n)]]`) reads the
+current pixel with `subpassLoad` in `GENERAL` layout.
 
 Four changes to `metal2vulkan` brought the App Library comparison against
 the copy-form reference from about 73,662 differing pixels to zero.
@@ -661,7 +661,10 @@ pass or `VkCommandBufferInheritanceRenderingInfo`). This lets the primary choose
 compatible store ops (`VK_ATTACHMENT_STORE_OP_DONT_CARE` on uninterrupted end,
 or `VK_ATTACHMENT_STORE_OP_STORE` on interruption) after the draws. A barrier,
 feedback layout move, or copy that interrupts rendering flushes with the
-original stores before the next load. The initial zero clear, subpass ordering
+original stores before the next load. On PowerVR driver build 6967606 (26.1), a
+secondary command buffer that inherits a dynamic rendering ends in a crash inside
+a later `vkQueueSubmit` (#3347), so its dynamic renderings record on the primary
+with their original stores (`DriverBug::SecondaryInDynamicRendering`). The initial zero clear, subpass ordering
 and load-to-read dependency stay in place. Late colour, depth, or stencil store action changes, queries, additional planes, source attachment stand-ins or YCbCr targets,
 `StoreAndMultisampleResolve` and layered rendering keep their stores (`MultisampleResolve` passes with stand-in or copy-out resolves still discard the `Memoryless` multisample source while keeping the resolved image's store). Pass traces mark omitted stores as `~<colour_hex>` with an optional `:d` / `:s` / `:ds` suffix for discarded depth/stencil.
 

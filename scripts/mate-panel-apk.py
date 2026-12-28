@@ -12,10 +12,30 @@ from pathlib import Path
 ANDROID_NS = "http://schemas.android.com/apk/res/android"
 APP_ID = "dev.staeas.matepanel"
 SOURCE_PACKAGE = "dev.idroid.panel"
-RUNTIME_TAG = "v0.12.0"
+RUNTIME_TAG = "v0.13.0"
 RUNTIME_URL = f"https://github.com/tiann/iDroid/releases/download/{RUNTIME_TAG}/iDroid-{RUNTIME_TAG}.apk"
-BASE_COMMIT = "84de598348e94b9dc246fa59b4b42888b4da8d51"
-RUNTIME_SHA256 = "3990d036f47aebf5391faa9812a79b5ca5a536f70c7f93c8b4c9f528ff3fada8"
+BASE_COMMIT = "4303b0f16d2c339d9c2df44ad9711fa0fa5d4673"
+RUNTIME_SHA256 = "15ce45c1636adc0d69777b6eaf7499c42d876cc20ae7d689790e86d81407ef68"
+
+
+def camera_matches_runtime():
+    return subprocess.run([
+        "git", "diff", "--quiet", BASE_COMMIT, "--", "guest/camera", "scripts/build-camera.sh",
+    ]).returncode == 0
+
+
+def extract_camera(runtime, output):
+    if not camera_matches_runtime():
+        raise SystemExit("Camera sources differ from the pinned runtime; compile the camera components.")
+    verified_runtime(runtime)
+    with zipfile.ZipFile(runtime) as source:
+        binaries = {
+            "ISP.mediacapture": source.read("assets/camera/ISP.mediacapture"),
+            "idroid-camera-zoom.dylib": source.read("assets/daemons/idroid-camera-zoom.dylib"),
+        }
+    output.mkdir(parents=True, exist_ok=True)
+    for name, data in binaries.items():
+        (output / name).write_bytes(data)
 
 
 def verified_runtime(path):
@@ -77,6 +97,7 @@ def add_runtime(runtime, output):
     verified_runtime(runtime)
     replacements = {
         "assets/camera/ISP.mediacapture": Path("build/camera/ISP.mediacapture"),
+        "assets/daemons/idroid-camera-zoom.dylib": Path("build/camera/idroid-camera-zoom.dylib"),
         "lib/arm64-v8a/libikernel.so": Path("build/android/ikernel"),
         "lib/arm64-v8a/libfwprep.so": Path("build/android/fwprep"),
         "lib/arm64-v8a/libreims_vgpu.so": output / "libreims_vgpu.so",
@@ -95,13 +116,15 @@ def print_info():
     print(f"url={RUNTIME_URL}")
     print(f"commit={BASE_COMMIT}")
     print(f"sha256={RUNTIME_SHA256}")
+    print(f"camera_from_runtime={str(camera_matches_runtime()).lower()}")
 
 
 if __name__ == "__main__":
     if len(sys.argv) == 2 and sys.argv[1] == "info":
         print_info()
-    elif len(sys.argv) == 4 and sys.argv[1] in {"prepare", "add-runtime"}:
-        operation = prepare if sys.argv[1] == "prepare" else add_runtime
+    elif len(sys.argv) == 4 and sys.argv[1] in {"prepare", "add-runtime", "extract-camera"}:
+        operation = {"prepare": prepare, "add-runtime": add_runtime,
+                     "extract-camera": extract_camera}[sys.argv[1]]
         operation(Path(sys.argv[2]), Path(sys.argv[3]))
     else:
-        raise SystemExit("Usage: mate-panel-apk.py info | prepare|add-runtime UPSTREAM_APK BUILD_DIRECTORY")
+        raise SystemExit("Usage: mate-panel-apk.py info | prepare|add-runtime|extract-camera UPSTREAM_APK BUILD_DIRECTORY")

@@ -6,7 +6,7 @@ How to build iDroid from source, package the Android APK, deploy from a computer
 ## Build requirements
 
 - **macOS with Xcode:** the iOS SDK builds the components that run inside iOS
-  (`guest/audio`, `guest/camera`, `guest/clipboard`, `guest/dns`, `guest/gamepad`, `guest/installer`, `guest/location`, `guest/maps`, `guest/panel`, `guest/share`, `tests/guest`, and the Metal bundle).
+  (`guest/airdrop`, `guest/airplay`, `guest/audio`, `guest/camera`, `guest/cellular`, `guest/clipboard`, `guest/dns`, `guest/gamepad`, `guest/installer`, `guest/location`, `guest/maps`, `guest/panel`, `guest/share`, `guest/stopwatch`, `tests/guest`, and the Metal bundle).
 - **Android SDK & NDK:** Android SDK (platform 37, build-tools) and NDK 29.
 - **Build tools:** CMake, Ninja, a JDK, Go (see `tools/fwprep/go.mod`), and Python 3
   ([`uv`](https://github.com/astral-sh/uv) for `fw/isa_census.py`).
@@ -50,8 +50,9 @@ scripts/build-airplay.sh    # AirPlay HEVC + CarPlay ftvc encoder -> build/guest
 scripts/build-audio.sh      # the speaker's driver      -> build/guest-audio
 scripts/build-gamepad.sh    # controller feedback      -> build/guest-gamepad
 scripts/build-dns.sh        # DNS for Network.framework -> build/guest-dns
-scripts/build-installer.sh  # IPA installer, Maps/share/sensors and Mac input agent -> build/guest-installer
+scripts/build-installer.sh  # IPA installer, Maps/share/sensors, stopwatch pair and Mac input agent -> build/guest-installer
 scripts/build-location.sh   # the location daemon       -> build/guest-location
+scripts/build-cellular.sh   # the mobile signal daemon  -> build/guest-cellular
 scripts/build-apk.sh        # the Android app           -> build/apk/idroid.apk
 ```
 
@@ -81,17 +82,18 @@ scripts/build-apk.sh
 
 The **Mate Panel APK** workflow builds and tests the Android app on a Linux
 runner. It packages the open-source native libraries and guest components from
-the exact [iDroid 0.12.0 release APK](https://github.com/tiann/iDroid/releases/tag/v0.12.0)
+the exact [iDroid 0.13.0 release APK](https://github.com/tiann/iDroid/releases/tag/v0.13.0)
 recorded in `scripts/mate-panel-apk.py`, without any Apple firmware. It rebuilds
 `ikernel`, `fwprep`, and the GPU runtime from this fork's source. The assembler
 checks the release APK's SHA-256 and verifies that other native sources still
 match that release.
 
-With the pinned APK available locally, build with the Android SDK, a JDK, and
-Python 3.
+With the pinned APK available locally, use the toolchains above: Android SDK/NDK,
+a JDK, Python 3, Go, CMake/Ninja and the pinned Rust toolchain. Xcode is needed
+when the guest camera sources differ from the pinned release.
 
 ```sh
-MATE_PANEL_RUNTIME_APK=/path/to/iDroid-v0.12.0.apk scripts/build-apk.sh
+MATE_PANEL_RUNTIME_APK=/path/to/iDroid-v0.13.0.apk scripts/build-apk.sh
 ```
 
 The result is `build/mate-panel-apk/Mate-Panel.apk`. Mate Panel has its own
@@ -166,6 +168,11 @@ older customization with `git show BACKUP_TAG:path/to/file` or compare it with
 `git restore --source BACKUP_TAG -- path/to/file`, then adapt and test it before
 committing. Do not reset the entire branch to an older snapshot, which would
 also discard the official update.
+
+When camera sources and their build script exactly match the pinned official
+release, both the ISP provider and native zoom helper are extracted from its
+SHA-256-verified APK. These builds do not need a macOS runner. A source change
+requires a rebuilt pair, cached together by source hash.
 
 The camera provider is cached by source hash. A cache hit intentionally skips
 `camera-provider`; that skipped ancestor must not suppress the release job.
@@ -262,7 +269,8 @@ The next extraction or deleting the Mac removes an interrupted copy.
 
 The reader accepts unencrypted, single-file UDIF images with XML block tables,
 HFS+/HFSX or one supported APFS volume. The input and extracted files are each
-limited to 4 GiB in total. HFS+ files needing resource forks, filesystem
-compression or overflow extents and links leaving the bundle are unsupported.
+limited to 4 GiB in total. HFS+ files needing resource forks (other than those
+of filesystem compression) or overflow extents and links leaving the bundle are
+unsupported.
 This does not mount the volume or run package installers. The firmware commands
 above still require APFS for disk images.
